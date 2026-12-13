@@ -3,6 +3,7 @@ from datetime import date
 import polars as pl
 import pytest
 
+from src.app.brand import COLORS, TRIP_RAMP
 from src.app.crash_overlay import CRASH_FIELDS, CRASH_MEASURES
 from src.app.dashboard import create_app
 from src.app.data import DASHBOARD_SCHEMA
@@ -101,7 +102,10 @@ def redraw(app, months, hours):
 
 def test_dashboard_layout_and_styles_are_served(app):
     with app.server.test_client() as client:
-        assert b"Bike Share Cover | Citi Bike trip explorer" in client.get("/").data
+        index = client.get("/").data
+        assert b"Bike Share Cover | Citi Bike trip explorer" in index
+        for role, value in COLORS.items():
+            assert f"--{role}: {value};".encode() in index
         layout = client.get("/_dash-layout")
         assert layout.status_code == 200
         assert b"Bike Share Cover" in layout.data
@@ -120,7 +124,7 @@ def test_dashboard_layout_and_styles_are_served(app):
         assert b"operating-report-rate" not in layout.data
         styles = client.get("/assets/dashboard.css")
         assert styles.status_code == 200
-        assert b"--brand-blue: #00008f" in styles.data
+        assert b"--Dash-Fill-Interactive-Strong: var(--accent)" in styles.data
 
 
 def test_half_open_start_time_filter_counts_trips_in_all_views(app):
@@ -352,7 +356,13 @@ def test_crash_charts_share_trip_filters_and_count_collisions_once(trips, collis
         assert trip_trace["y"] == [25]
         assert crash_trace["y"] == [4]
         assert crash_trace["yaxis"] == "y2"
+        assert trip_trace["marker"]["color"] == COLORS["accent"]
+        assert crash_trace["line"]["color"] == COLORS["crash-series"]
         assert figure["layout"]["yaxis2"]["title"]["text"] == "Crashes"
+        assert (
+            figure["layout"]["yaxis2"]["title"]["font"]["color"]
+            == COLORS["crash-series"]
+        )
     assert hour["data"][1]["x"] == [18]
     assert month["data"][1]["x"] == ["Jan 2024"]
     annual = redraw_overview(app, [], [18, 19])
@@ -377,13 +387,17 @@ def test_crash_layer_toggles_and_maps_cells_without_trip_starts(trips, collision
     hidden = post_callback(app, outputs, {**inputs, "show-crashes": []}, "show-crashes")
 
     trip_trace, crashes = shown["trip-map"]["figure"]["data"]
+    assert [color for _, color in trip_trace["colorscale"]] == TRIP_RAMP
     assert crashes["lat"] == [CELL_A[0], 40.7525]
     assert crashes["lon"] == [CELL_A[1], -73.9925]
     assert crashes["customdata"] == [[1, 2, 0], [1, 0, 1]]
+    assert crashes["marker"]["color"] == COLORS["crash-series"]
     assert hidden["trip-map"]["figure"]["data"] == [trip_trace]
     shown_legend = shown["map-legend"]["children"]
     hidden_legend = hidden["map-legend"]["children"]
     assert shown_legend[1]["props"]["children"][1] == "Cyclist-involved crashes"
+    dot = shown_legend[1]["props"]["children"][0]
+    assert dot["props"]["style"]["backgroundColor"] == COLORS["crash-series"]
     assert hidden_legend == shown_legend[:1]
     assert trip_trace["showscale"] is False
     selected = post_callback(
@@ -394,6 +408,7 @@ def test_crash_layer_toggles_and_maps_cells_without_trip_starts(trips, collision
     )
     outline = selected["trip-map"]["figure"]["data"][2]
     assert outline["mode"] == "lines"
+    assert outline["line"]["color"] == COLORS["selection-outline"]
     assert outline["lat"] == pytest.approx([40.74, 40.74, 40.745, 40.745, 40.74])
     assert "coordinates: 2." in shown["map-description"]["children"]
 

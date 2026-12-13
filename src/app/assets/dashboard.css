@@ -1,15 +1,8 @@
 :root {
     color: var(--ink);
-    background: #f4f6fc;
+    background: var(--background);
     font-family: "Source Sans 3", "Segoe UI", system-ui, sans-serif;
     font-synthesis: none;
-    --brand-blue: #00008f;
-    --brand-red: #ff1721;
-    --accent: #3032c1;
-    --ink: #1d2340;
-    --muted: #505873;
-    --border: #dce0ef;
-    --surface: #fff;
 }
 
 * {
@@ -18,6 +11,9 @@
 
 body {
     margin: 0;
+    accent-color: var(--accent);
+    --Dash-Fill-Interactive-Strong: var(--accent);
+    --Dash-Text-Weak: var(--muted);
 }
 
 :focus-visible {
@@ -60,7 +56,7 @@ dd {
 
 .page-subtitle {
     margin-top: 9px;
-    color: #e9edff;
+    color: var(--header-copy);
     font-size: 16px;
 }
 
@@ -96,18 +92,6 @@ dd {
     margin-bottom: 5px;
     color: var(--muted);
     font-size: 12px;
-}
-
-.hour-control .rc-slider-track {
-    background-color: var(--accent);
-}
-
-.hour-control .rc-slider-handle {
-    border-color: var(--accent);
-}
-
-.hour-control .rc-slider-mark-text {
-    color: var(--muted);
 }
 
 .overview {

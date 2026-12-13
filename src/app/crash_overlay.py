@@ -30,7 +30,6 @@ CRASH_FIELDS = (
     "number_of_cyclist_killed",
     *VEHICLE_FIELDS,
 )
-CRASH_COLOR = "#a64025"
 CELL_KEYS = ("lat", "lon")
 
 

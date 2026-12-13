@@ -3,7 +3,8 @@
 import plotly.graph_objects as go
 import polars as pl
 
-from .crash_overlay import CELL_KEYS, CRASH_COLOR, CRASH_MEASURES
+from .brand import COLORS, TRIP_RAMP
+from .crash_overlay import CELL_KEYS, CRASH_MEASURES
 from .data import GRID_DEGREES
 
 METRIC_LABELS = {
@@ -16,7 +17,6 @@ SHARE_CAP_QUANTILE = 0.9
 MINIMUM_SHARE_CAP = 0.005
 NYC_CENTER = {"lat": 40.733, "lon": -73.965}
 MAX_CRASH_MARKER_SIZE = 14
-RAMP = ["#edf0ff", "#c2caff", "#8593ed", "#4a52c9", "#00008f"]
 
 
 def _mapped(data: pl.DataFrame) -> pl.DataFrame:
@@ -168,7 +168,7 @@ def _grid(cells: pl.DataFrame, metric: str, maximum: float) -> go.Choroplethmap:
         zauto=False,
         zmin=0,
         zmax=1,
-        colorscale=RAMP,
+        colorscale=TRIP_RAMP,
         colorbar=colorbar,
         showscale=not cells.is_empty(),
         marker={"opacity": 0.83, "line": {"width": 0}},
@@ -196,7 +196,7 @@ def _crash_markers(cells: pl.DataFrame) -> go.Scattermap:
             "sizeref": 2 * max(counts.max() or 0, 1) / MAX_CRASH_MARKER_SIZE**2,
             "sizemin": 3,
             "opacity": 0.85,
-            "color": CRASH_COLOR,
+            "color": COLORS["crash-series"],
         },
         hovertemplate=(
             "<b>Crashes in this cell</b><br>"
@@ -213,7 +213,7 @@ def _selected_outline(center: list[float]) -> go.Scattermap:
         mode="lines",
         lon=[lon for lon, _ in points],
         lat=[lat for _, lat in points],
-        line={"color": "#203738", "width": 3},
+        line={"color": COLORS["selection-outline"], "width": 3},
         hoverinfo="skip",
     )
 
@@ -246,7 +246,7 @@ def map_figure(
             "uirevision": "nyc-map",
         },
         margin={"l": 0, "r": 0, "t": 0, "b": 0},
-        hoverlabel={"bgcolor": "#FFFFFF"},
+        hoverlabel={"bgcolor": COLORS["surface"]},
         uirevision="nyc-map",
         showlegend=False,
     )
@@ -258,7 +258,7 @@ def map_figure(
             xref="paper",
             yref="paper",
             showarrow=False,
-            bgcolor="#FFFFFF",
+            bgcolor=COLORS["surface"],
             borderpad=10,
         )
     return figure
