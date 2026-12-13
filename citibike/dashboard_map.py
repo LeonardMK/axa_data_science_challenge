@@ -3,6 +3,7 @@
 import plotly.graph_objects as go
 import polars as pl
 
+from .dashboard_crashes import CELL_KEYS, CRASH_COLOR, CRASH_MEASURES
 from .dashboard_data import GRID_DEGREES
 
 METRIC_LABELS = {
@@ -14,8 +15,8 @@ DEFAULT_METRIC = "trips_per_day"
 SHARE_CAP_QUANTILE = 0.9
 MINIMUM_SHARE_CAP = 0.005
 NYC_CENTER = {"lat": 40.733, "lon": -73.965}
+MAX_CRASH_MARKER_SIZE = 14
 RAMP = ["#effaf2", "#a9dfca", "#60b9a4", "#237f81", "#123856"]
-CELL_KEYS = ("lat", "lon")
 
 
 def _mapped(data: pl.DataFrame) -> pl.DataFrame:
@@ -181,15 +182,62 @@ def _grid(cells: pl.DataFrame, metric: str, maximum: float) -> go.Choroplethmap:
     )
 
 
+def _crash_markers(cells: pl.DataFrame) -> go.Scattermap:
+    counts = cells["crash_count"]
+    return go.Scattermap(
+        name="Cyclist-involved crashes",
+        mode="markers",
+        lat=cells["lat"].to_list(),
+        lon=cells["lon"].to_list(),
+        customdata=cells.select(*CRASH_MEASURES).rows(),
+        marker={
+            "size": counts.to_list(),
+            "sizemode": "area",
+            "sizeref": 2 * max(counts.max() or 0, 1) / MAX_CRASH_MARKER_SIZE**2,
+            "sizemin": 3,
+            "opacity": 0.85,
+            "color": CRASH_COLOR,
+        },
+        hovertemplate=(
+            "<b>Crashes in this cell</b><br>"
+            "%{customdata[0]:,} crashes<br>"
+            "%{customdata[1]:,} cyclists injured<br>"
+            "%{customdata[2]:,} cyclists killed<extra></extra>"
+        ),
+    )
+
+
+def _selected_outline(center: list[float]) -> go.Scattermap:
+    points = _cell_feature(*center)["geometry"]["coordinates"][0]
+    return go.Scattermap(
+        mode="lines",
+        lon=[lon for lon, _ in points],
+        lat=[lat for _, lat in points],
+        line={"color": "#203738", "width": 3},
+        hoverinfo="skip",
+    )
+
+
+def _has_crash_markers(crashes: pl.DataFrame | None) -> bool:
+    return crashes is not None and not crashes.is_empty()
+
+
 def map_figure(
     trips: pl.DataFrame,
     days: int,
     limits: dict[str, float],
     metric: str,
+    *,
+    crashes: pl.DataFrame | None = None,
+    selected_cell: list[float] | None = None,
 ) -> go.Figure:
     cells = _map_cells(trips, days)
     trace = _grid(cells, metric, limits[metric])
     figure = go.Figure(data=[trace])
+    if _has_crash_markers(crashes):
+        figure.add_trace(_crash_markers(crashes))
+    if selected_cell is not None:
+        figure.add_trace(_selected_outline(selected_cell))
     figure.update_layout(
         map={
             "style": "carto-positron",
@@ -200,8 +248,9 @@ def map_figure(
         margin={"l": 0, "r": 0, "t": 0, "b": 0},
         hoverlabel={"bgcolor": "#FFFFFF"},
         uirevision="nyc-map",
+        showlegend=False,
     )
-    if cells.is_empty():
+    if cells.is_empty() and not _has_crash_markers(crashes):
         figure.add_annotation(
             text="No mapped trips match this selection.",
             x=0.5,

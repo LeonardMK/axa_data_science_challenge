@@ -70,10 +70,9 @@ def _grid_center(coordinate: pl.Expr) -> pl.Expr:
     return (grid_index + 0.5) / CELLS_PER_DEGREE
 
 
-def _start_columns() -> tuple[pl.Expr, ...]:
-    started_at = pl.col("started_at")
-    lat = pl.col("start_lat")
-    lon = pl.col("start_lng")
+def map_coordinate_columns(latitude: str, longitude: str) -> tuple[pl.Expr, ...]:
+    lat = pl.col(latitude)
+    lon = pl.col(longitude)
     mappable = lat.is_between(*LATITUDE_BOUNDS, closed="both") & lon.is_between(
         *LONGITUDE_BOUNDS, closed="both"
     )
@@ -85,11 +84,18 @@ def _start_columns() -> tuple[pl.Expr, ...]:
         .otherwise(pl.lit("outside"))
     )
     return (
-        started_at.str.slice(0, 7).alias("month"),
-        started_at.str.slice(11, 2).cast(pl.UInt8, strict=True).alias("hour"),
         pl.when(mappable).then(_grid_center(lat)).otherwise(None).alias("lat"),
         pl.when(mappable).then(_grid_center(lon)).otherwise(None).alias("lon"),
         status.alias("coordinate_status"),
+    )
+
+
+def _start_columns() -> tuple[pl.Expr, ...]:
+    started_at = pl.col("started_at")
+    return (
+        started_at.str.slice(0, 7).alias("month"),
+        started_at.str.slice(11, 2).cast(pl.UInt8, strict=True).alias("hour"),
+        *map_coordinate_columns("start_lat", "start_lng"),
     )
 
 

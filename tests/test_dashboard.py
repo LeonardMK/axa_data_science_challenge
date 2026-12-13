@@ -1,8 +1,12 @@
+from datetime import date
+
 import polars as pl
 import pytest
 
 from citibike.dashboard import create_app
+from citibike.dashboard_crashes import CRASH_FIELDS, CRASH_MEASURES
 from citibike.dashboard_data import DASHBOARD_SCHEMA
+from crashes.schema import CRASH_SCHEMA
 
 JAN = "2024-01"
 FEB = "2024-02"
@@ -12,42 +16,49 @@ UNMAPPED = (None, None)
 
 
 @pytest.fixture
-def app():
-    return create_app(
-        pl.DataFrame(
-            [
-                (JAN, 17, *CELL_A, 4, "mapped"),
-                (JAN, 18, *CELL_A, 15, "mapped"),
-                (JAN, 18, *CELL_B, 5, "mapped"),
-                (JAN, 18, *UNMAPPED, 3, "missing"),
-                (JAN, 18, *UNMAPPED, 2, "outside"),
-                (JAN, 19, *CELL_A, 7, "mapped"),
-                (JAN, 23, *CELL_A, 8, "mapped"),
-                (FEB, 11, *UNMAPPED, 9, "missing"),
-            ],
-            schema=DASHBOARD_SCHEMA,
-            orient="row",
-        )
+def trips():
+    return pl.DataFrame(
+        [
+            (JAN, 17, *CELL_A, 4, "mapped"),
+            (JAN, 18, *CELL_A, 15, "mapped"),
+            (JAN, 18, *CELL_B, 5, "mapped"),
+            (JAN, 18, *UNMAPPED, 3, "missing"),
+            (JAN, 18, *UNMAPPED, 2, "outside"),
+            (JAN, 19, *CELL_A, 7, "mapped"),
+            (JAN, 23, *CELL_A, 8, "mapped"),
+            (FEB, 11, *UNMAPPED, 9, "missing"),
+        ],
+        schema=DASHBOARD_SCHEMA,
+        orient="row",
     )
 
 
+@pytest.fixture
+def app(trips):
+    return create_app(trips)
+
+
 def post_callback(app, outputs, inputs, changed):
+    output_list = [{"id": key, "property": prop} for key, prop in outputs.items()]
+    callback_keys = [f"{key}.{prop}" for key, prop in outputs.items()]
+    input_props = [
+        {"id": key, "property": prop, "value": value}
+        for key, prop, value in (
+            (*key, value) if isinstance(key, tuple) else (key, "value", value)
+            for key, value in inputs.items()
+        )
+    ]
     with app.server.test_client() as client:
         response = client.post(
             "/_dash-update-component",
             json={
-                "output": ".."
-                + "...".join(f"{key}.{value}" for key, value in outputs.items())
-                + "..",
-                "outputs": [
-                    {"id": key, "property": value} for key, value in outputs.items()
-                ],
-                "inputs": [
-                    {"id": key, "property": "value", "value": value}
-                    for key, value in inputs.items()
-                ],
+                "output": ".." + "...".join(callback_keys) + ".."
+                if len(callback_keys) > 1
+                else callback_keys[0],
+                "outputs": output_list if len(output_list) > 1 else output_list[0],
+                "inputs": input_props,
                 "state": [],
-                "changedPropIds": [f"{changed}.value"],
+                "changedPropIds": [changed if "." in changed else f"{changed}.value"],
             },
         )
     assert response.status_code == 200
@@ -63,8 +74,8 @@ def redraw_map(app, months, hours, metric):
     )
 
 
-def redraw(app, months, hours):
-    overview = post_callback(
+def redraw_overview(app, months, hours):
+    return post_callback(
         app,
         {
             "hour-profile": "figure",
@@ -76,7 +87,12 @@ def redraw(app, months, hours):
         {"month-filter": months, "hour-filter": hours},
         "hour-filter",
     )
-    return overview | redraw_map(app, months, hours, "trips_per_day")
+
+
+def redraw(app, months, hours):
+    return redraw_overview(app, months, hours) | redraw_map(
+        app, months, hours, "trips_per_day"
+    )
 
 
 def test_dashboard_layout_and_styles_are_served(app):
@@ -183,3 +199,283 @@ def test_color_metric_changes_preserve_map_geometry_and_hover_counts(app):
     assert share_trace["z"] != count_trace["z"]
     assert share_trace["customdata"] == count_trace["customdata"]
     assert share["layout"]["map"]["uirevision"] == count["layout"]["map"]["uirevision"]
+
+
+@pytest.fixture
+def collisions():
+    rows = [
+        (
+            "one",
+            date(2024, 1, 1),
+            "18:00",
+            *CELL_A,
+            2,
+            0,
+            "Pedicab",
+            " E-bike ",
+            None,
+            None,
+            "Bike",
+        ),
+        (
+            "one",
+            date(2024, 1, 1),
+            "18:00",
+            *CELL_A,
+            2,
+            0,
+            "Pedicab",
+            " E-bike ",
+            None,
+            None,
+            "Bike",
+        ),
+        (
+            "two",
+            date(2024, 1, 2),
+            "18:59",
+            40.7525,
+            -73.9925,
+            0,
+            1,
+            None,
+            None,
+            None,
+            None,
+            "BIKE",
+        ),
+        (
+            "three",
+            date(2024, 1, 2),
+            "18:12",
+            None,
+            None,
+            1,
+            0,
+            "Bicyclist",
+            None,
+            None,
+            None,
+            None,
+        ),
+        (
+            "four",
+            date(2024, 1, 3),
+            "18:12",
+            0.0,
+            0.0,
+            0,
+            0,
+            "Electric Bike",
+            None,
+            None,
+            None,
+            None,
+        ),
+        (
+            "five",
+            date(2024, 1, 3),
+            "18:12",
+            *CELL_A,
+            1,
+            0,
+            "Pedicab",
+            "Sedan",
+            None,
+            None,
+            None,
+        ),
+        (
+            "six",
+            date(2024, 1, 4),
+            "18:12",
+            *CELL_A,
+            1,
+            0,
+            "Dirt Bike",
+            "E-scooter",
+            None,
+            None,
+            None,
+        ),
+        (
+            "seven",
+            date(2024, 1, 4),
+            "19:00",
+            *CELL_A,
+            0,
+            1,
+            "Bicycle",
+            None,
+            None,
+            None,
+            None,
+        ),
+        (
+            "eight",
+            date(2024, 2, 1),
+            "18:00",
+            *CELL_A,
+            3,
+            0,
+            "Ebike",
+            None,
+            None,
+            None,
+            None,
+        ),
+    ]
+    return pl.DataFrame(
+        rows,
+        schema={column: CRASH_SCHEMA[column] for column in CRASH_FIELDS},
+        orient="row",
+    )
+
+
+def test_crash_charts_share_trip_filters_and_count_collisions_once(trips, collisions):
+    app = create_app(trips, collisions)
+    filtered = redraw_overview(app, [JAN], [18, 19])
+    hour = filtered["hour-profile"]["figure"]
+    month = filtered["month-profile"]["figure"]
+
+    for figure in (hour, month):
+        trip_trace, crash_trace = figure["data"]
+        assert trip_trace["y"] == [25]
+        assert crash_trace["y"] == [4]
+        assert crash_trace["yaxis"] == "y2"
+        assert figure["layout"]["yaxis2"]["title"]["text"] == "Crashes"
+    assert hour["data"][1]["x"] == [18]
+    assert month["data"][1]["x"] == ["Jan 2024"]
+    annual = redraw_overview(app, [], [18, 19])
+    assert annual["month-profile"]["figure"]["data"][1]["y"] == [4, 1]
+
+
+def test_crash_layer_toggles_and_maps_cells_without_trip_starts(trips, collisions):
+    app = create_app(trips, collisions)
+    outputs = {"trip-map": "figure", "map-description": "children"}
+    inputs = {
+        "month-filter": [JAN],
+        "hour-filter": [18, 19],
+        "map-metric": "trip_count",
+        "show-crashes": ["crashes"],
+        ("selected-crash-cell", "data"): None,
+    }
+    shown = post_callback(app, outputs, inputs, "show-crashes")
+    hidden = post_callback(app, outputs, {**inputs, "show-crashes": []}, "show-crashes")
+
+    trip_trace, crashes = shown["trip-map"]["figure"]["data"]
+    assert crashes["lat"] == [CELL_A[0], 40.7525]
+    assert crashes["lon"] == [CELL_A[1], -73.9925]
+    assert crashes["customdata"] == [[1, 2, 0], [1, 0, 1]]
+    assert hidden["trip-map"]["figure"]["data"] == [trip_trace]
+    selected = post_callback(
+        app,
+        outputs,
+        {**inputs, ("selected-crash-cell", "data"): list(CELL_A)},
+        "selected-crash-cell.data",
+    )
+    outline = selected["trip-map"]["figure"]["data"][2]
+    assert outline["mode"] == "lines"
+    assert outline["lat"] == pytest.approx([40.74, 40.74, 40.745, 40.745, 40.74])
+    assert "coordinates: 2." in shown["map-description"]["children"]
+
+
+def test_crash_details_select_and_clear_using_map_click(trips, collisions):
+    app = create_app(trips, collisions)
+    cell_key = ("selected-crash-cell", "data")
+    click_output = {cell_key[0]: cell_key[1]}
+    click_inputs = {
+        ("trip-map", "clickData"): {"points": [{"lat": CELL_A[0], "lon": CELL_A[1]}]},
+        ("clear-crash-cell", "n_clicks"): None,
+    }
+    selection = post_callback(app, click_output, click_inputs, "trip-map.clickData")
+    selected = selection[cell_key[0]][cell_key[1]]
+    assert selected == list(CELL_A)
+
+    polygon_click = post_callback(
+        app,
+        click_output,
+        {
+            **click_inputs,
+            ("trip-map", "clickData"): {"points": [{"location": "40.7425,-73.9875"}]},
+        },
+        "trip-map.clickData",
+    )
+    assert polygon_click == selection
+    empty_click = post_callback(
+        app,
+        click_output,
+        {**click_inputs, ("trip-map", "clickData"): None},
+        "trip-map.clickData",
+    )
+    assert empty_click == {}
+
+    details_outputs = {
+        **dict.fromkeys(CRASH_MEASURES, "children"),
+        "crash-scope": "children",
+        "clear-crash-cell": "disabled",
+    }
+    details_inputs = {
+        "month-filter": [JAN],
+        "hour-filter": [18, 19],
+        cell_key: selected,
+    }
+    cell = post_callback(
+        app, details_outputs, details_inputs, "selected-crash-cell.data"
+    )
+    assert [cell[key]["children"] for key in CRASH_MEASURES] == ["1", "2", "0"]
+    assert cell["clear-crash-cell"]["disabled"] is False
+    next_month = post_callback(
+        app, details_outputs, {**details_inputs, "month-filter": [FEB]}, "month-filter"
+    )
+    assert [next_month[key]["children"] for key in CRASH_MEASURES] == ["1", "3", "0"]
+
+    clear = post_callback(
+        app,
+        click_output,
+        {**click_inputs, ("clear-crash-cell", "n_clicks"): 1},
+        "clear-crash-cell.n_clicks",
+    )
+    assert clear[cell_key[0]][cell_key[1]] is None
+    all_cells = post_callback(
+        app,
+        details_outputs,
+        {**details_inputs, cell_key: None},
+        "selected-crash-cell.data",
+    )
+    assert [all_cells[key]["children"] for key in CRASH_MEASURES] == ["4", "3", "1"]
+    assert all_cells["clear-crash-cell"]["disabled"] is True
+
+
+def test_crash_source_requires_dashboard_month_coverage(trips, collisions):
+    january = collisions.filter(pl.col("crash_date").dt.month() == 1)
+    with pytest.raises(ValueError, match="missing dashboard months: 2024-02"):
+        create_app(trips, january)
+
+
+@pytest.mark.parametrize("kind", ["valid", "missing", "wrong_type"])
+def test_crash_parquet_is_checked_by_dashboard_cli(tmp_path, trips, collisions, kind):
+    from unittest.mock import patch
+
+    from citibike.dashboard_cli import main
+
+    trip_path = tmp_path / "dashboard.parquet"
+    crash_path = tmp_path / "crashes.parquet"
+    trips.write_parquet(trip_path)
+    if kind == "valid":
+        collisions.write_parquet(crash_path)
+    if kind == "wrong_type":
+        collisions.with_columns(pl.col("crash_date").cast(pl.String)).write_parquet(
+            crash_path
+        )
+
+    args = ["serve", "--data", str(trip_path), "--crashes", str(crash_path)]
+    with patch("citibike.dashboard.create_app") as create:
+        if kind == "valid":
+            main(args)
+            assert create.call_args.args[1].equals(collisions)
+        else:
+            with pytest.raises(SystemExit) as error:
+                main(args)
+            assert error.value.code == 1
+            create.assert_not_called()
