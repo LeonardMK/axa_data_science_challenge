@@ -5,7 +5,7 @@ import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
 
-from citibike.dashboard_cli import load_dashboard_data, main
+from citibike.dashboard_cli import ENDPOINT_DASHBOARD_SCHEMA, load_dashboard_data, main
 from citibike.dashboard_data import DASHBOARD_SCHEMA
 from citibike.period import DEFAULT_END_MONTH
 
@@ -15,13 +15,10 @@ def dashboard_data():
         {
             "month": ["2026-02"],
             "hour": [7],
-            "endpoint": ["start"],
             "lat": [40.7025],
             "lon": [-73.9925],
             "trip_count": [3],
             "coordinate_status": ["mapped"],
-            "end_month": [None],
-            "end_hour": [None],
         },
         schema=DASHBOARD_SCHEMA,
     )
@@ -87,12 +84,30 @@ def test_serve_rejects_unusable_data_with_rebuild_instruction(tmp_path, case):
         "missing_column": dashboard_data().drop("lat"),
         "invalid_hour": dashboard_data().with_columns(pl.col("hour").cast(pl.String)),
         "empty": dashboard_data().clear(),
-        "legacy": dashboard_data().drop("coordinate_status", "end_month", "end_hour"),
+        "legacy": dashboard_data()
+        .drop("coordinate_status")
+        .with_columns(pl.lit("start").alias("endpoint")),
     }
     if case in datasets:
         datasets[case].write_parquet(path)
     with pytest.raises(ValueError, match="prepare.*rebuild"):
         load_dashboard_data(path)
+
+
+def test_loads_only_departures_from_an_existing_endpoint_aggregate(tmp_path):
+    path = tmp_path / "existing-dashboard.parquet"
+    data = pl.DataFrame(
+        [
+            ("2026-02", 7, 40.7025, -73.9925, 3, "mapped", "start", None, None),
+            ("2026-02", 8, 40.7025, -73.9925, 3, "mapped", "end", None, None),
+            ("2026-02", 7, 40.7025, -73.9925, 3, "mapped", "same_cell", "2026-02", 8),
+        ],
+        schema=ENDPOINT_DASHBOARD_SCHEMA,
+        orient="row",
+    )
+    data.write_parquet(path)
+
+    assert_frame_equal(load_dashboard_data(path), dashboard_data())
 
 
 def test_prepare_reports_failures_on_standard_error(capsys):

@@ -10,6 +10,13 @@ from polars.exceptions import PolarsError
 from .dashboard_data import DASHBOARD_SCHEMA, prepare_dashboard_data
 from .period import DEFAULT_END_MONTH
 
+ENDPOINT_DASHBOARD_SCHEMA = {
+    **DASHBOARD_SCHEMA,
+    "endpoint": pl.String,
+    "end_month": pl.String,
+    "end_hour": pl.UInt8,
+}
+
 
 def load_dashboard_data(path: Path) -> pl.DataFrame:
     rebuild = "Run the dashboard 'prepare' command to rebuild the aggregates."
@@ -19,6 +26,8 @@ def load_dashboard_data(path: Path) -> pl.DataFrame:
         )
     except (OSError, PolarsError) as error:
         raise ValueError(f"Cannot read dashboard data {path}. {rebuild}") from error
+    if dict(data.schema) == ENDPOINT_DASHBOARD_SCHEMA:
+        data = data.filter(pl.col("endpoint") == "start").select(*DASHBOARD_SCHEMA)
     if dict(data.schema) != DASHBOARD_SCHEMA or data.is_empty():
         raise ValueError(f"Dashboard data {path} is empty or incompatible. {rebuild}")
     return data

@@ -1,7 +1,6 @@
 import polars as pl
 import pytest
 
-from citibike import dashboard_data
 from citibike.dashboard_data import DASHBOARD_SCHEMA, prepare_dashboard_data
 from citibike.load import TRIP_SCHEMA
 from citibike.period import months_ending
@@ -75,10 +74,7 @@ def trip_source(tmp_path):
     )
 
 
-def test_prepares_month_and_merges_batches_by_grid_cell(
-    trip_source, tmp_path, monkeypatch
-):
-    monkeypatch.setattr(dashboard_data, "BATCH_SIZE", 1)
+def test_prepares_month_from_start_coordinates_and_time(trip_source, tmp_path):
     output = tmp_path / "analytics" / "dashboard.parquet"
     source_bytes = trip_source.read_bytes()
 
@@ -87,11 +83,8 @@ def test_prepares_month_and_merges_batches_by_grid_cell(
     result = pl.read_parquet(output)
     assert result.schema == DASHBOARD_SCHEMA
     assert result.rows() == [
-        ("2026-02", 0, "end", None, None, 1, "missing", None, None),
-        ("2026-02", 0, "end", 40.7125, -73.9975, 1, "mapped", None, None),
-        ("2026-02", 0, "start", 40.7125, -73.9975, 2, "mapped", None, None),
-        ("2026-02", 1, "end", None, None, 1, "outside", None, None),
-        ("2026-02", 23, "start", None, None, 1, "missing", None, None),
+        ("2026-02", 0, 40.7125, -73.9975, 2, "mapped"),
+        ("2026-02", 23, None, None, 1, "missing"),
     ]
     assert trip_source.read_bytes() == source_bytes
 
@@ -120,7 +113,7 @@ def test_counts_every_month_in_the_default_calendar_window(tmp_path):
     output = prepare_dashboard_data(source, tmp_path / "dashboard.parquet", end_month)
     result = pl.read_parquet(output)
     assert result.get_column("month").unique().sort().to_list() == list(months)
-    assert result.get_column("trip_count").sum() == 24
+    assert result.get_column("trip_count").sum() == 12
 
 
 def test_accepts_an_explicit_period_spanning_years(tmp_path):
@@ -131,8 +124,6 @@ def test_accepts_an_explicit_period_spanning_years(tmp_path):
     )
     assert pl.read_parquet(output).get_column("month").to_list() == [
         "2025-12",
-        "2025-12",
-        "2026-01",
         "2026-01",
     ]
 
@@ -140,7 +131,7 @@ def test_accepts_an_explicit_period_spanning_years(tmp_path):
 def test_missing_month_preserves_existing_output(trip_source, tmp_path):
     output = tmp_path / "dashboard.parquet"
     output.write_bytes(b"existing dashboard")
-    with pytest.raises(ValueError, match="No trip endpoints in 2026-04"):
+    with pytest.raises(ValueError, match="No trips start in 2026-04"):
         prepare_dashboard_data(trip_source, output, "2026-04", "2026-02")
     assert output.read_bytes() == b"existing dashboard"
 
@@ -231,40 +222,57 @@ def test_grid_edges_assign_exact_boundaries_to_the_next_cell(tmp_path):
     output = prepare_dashboard_data(
         source, tmp_path / "dashboard.parquet", "2026-02", "2026-02"
     )
-    starts = pl.read_parquet(output).filter(pl.col("endpoint") == "start")
+    starts = pl.read_parquet(output)
     assert starts["lat"].to_list() == pytest.approx([40.3025, 40.3525, 40.3575])
     assert starts["lon"].to_list() == pytest.approx([-74.3925, -74.3975, -74.3975])
     assert starts["trip_count"].to_list() == [1, 1, 1]
 
 
-def test_aggregates_same_cell_corrections_by_both_endpoint_times(tmp_path, monkeypatch):
-    monkeypatch.setattr(dashboard_data, "BATCH_SIZE", 1)
+def test_counts_each_trip_once_using_its_start_hour_and_cell(tmp_path):
     source = _write_trip_source(
         tmp_path / "trips.parquet",
         (
-            (ride_id, "2026-02-15 17:59:00", ended_at, (40.711, -73.998), end)
-            for ride_id, ended_at, end in (
-                ("same-one", "2026-02-15 18:30:00", (40.712, -73.996)),
-                ("same-two", "2026-02-15 18:30:00", (40.712, -73.996)),
-                ("later", "2026-02-15 19:00:00", (40.712, -73.996)),
-                ("distinct", "2026-02-15 19:00:00", (40.721, -73.991)),
-            )
+            (
+                "early",
+                "2026-02-15 17:59:00",
+                "2026-02-15 18:30:00",
+                (40.711, -73.998),
+                (40.721, -73.991),
+            ),
+            (
+                "same_cell",
+                "2026-02-15 18:00:00",
+                "2026-02-15 18:10:00",
+                (40.711, -73.998),
+                (40.712, -73.996),
+            ),
+            (
+                "late",
+                "2026-02-15 18:59:59",
+                "2026-02-15 19:25:00",
+                (40.713, -73.996),
+                (40.721, -73.991),
+            ),
+            (
+                "outside",
+                "2026-02-15 19:00:00",
+                "2026-02-15 19:45:00",
+                (0.0, 0.0),
+                (40.721, -73.991),
+            ),
         ),
     )
     output = prepare_dashboard_data(
         source, tmp_path / "dashboard.parquet", "2026-02", "2026-02"
     )
     assert pl.read_parquet(output).rows() == [
-        ("2026-02", 17, "same_cell", 40.7125, -73.9975, 2, "mapped", "2026-02", 18),
-        ("2026-02", 17, "same_cell", 40.7125, -73.9975, 1, "mapped", "2026-02", 19),
-        ("2026-02", 17, "start", 40.7125, -73.9975, 4, "mapped", None, None),
-        ("2026-02", 18, "end", 40.7125, -73.9975, 2, "mapped", None, None),
-        ("2026-02", 19, "end", 40.7125, -73.9975, 1, "mapped", None, None),
-        ("2026-02", 19, "end", 40.7225, -73.9925, 1, "mapped", None, None),
+        ("2026-02", 17, 40.7125, -73.9975, 1, "mapped"),
+        ("2026-02", 18, 40.7125, -73.9975, 2, "mapped"),
+        ("2026-02", 19, None, None, 1, "outside"),
     ]
 
 
-def test_accepts_a_month_with_only_arrivals_and_corrects_across_months(tmp_path):
+def test_arrival_alone_does_not_create_coverage_for_a_month(tmp_path):
     source = _write_trip_source(
         tmp_path / "trips.parquet",
         (
@@ -277,18 +285,13 @@ def test_accepts_a_month_with_only_arrivals_and_corrects_across_months(tmp_path)
             ),
         ),
     )
-    output = prepare_dashboard_data(
-        source, tmp_path / "dashboard.parquet", "2026-03", "2026-02"
-    )
-    assert pl.read_parquet(output).rows() == [
-        ("2026-02", 23, "same_cell", 40.7125, -73.9975, 1, "mapped", "2026-03", 0),
-        ("2026-02", 23, "start", 40.7125, -73.9975, 1, "mapped", None, None),
-        ("2026-03", 0, "end", 40.7125, -73.9975, 1, "mapped", None, None),
-    ]
+    output = tmp_path / "dashboard.parquet"
+    with pytest.raises(ValueError, match="No trips start in 2026-03"):
+        prepare_dashboard_data(source, output, "2026-03", "2026-02")
 
 
 def test_rejects_an_empty_requested_window(trip_source, tmp_path):
-    with pytest.raises(ValueError, match="No trip endpoints in 2026-04"):
+    with pytest.raises(ValueError, match="No trips start in 2026-04"):
         prepare_dashboard_data(
             trip_source, tmp_path / "dashboard.parquet", "2026-04", "2026-04"
         )

@@ -6,9 +6,9 @@ import polars as pl
 from .dashboard_data import GRID_DEGREES
 
 METRIC_LABELS = {
-    "trip_count": "Distinct rides",
-    "trips_per_day": "Rides per selected calendar day",
-    "trip_share": "Share of mapped ride counts",
+    "trip_count": "Trips",
+    "trips_per_day": "Trips per selected calendar day",
+    "trip_share": "Share of mapped trips",
 }
 DEFAULT_METRIC = "trips_per_day"
 SHARE_CAP_QUANTILE = 0.9
@@ -40,8 +40,8 @@ def _share_cap(mapped: pl.DataFrame) -> float:
     return max(cap or 0, MINIMUM_SHARE_CAP)
 
 
-def color_limits(activities: pl.DataFrame, calendar: pl.DataFrame) -> dict[str, float]:
-    mapped = _mapped(activities)
+def color_limits(trips: pl.DataFrame, calendar: pl.DataFrame) -> dict[str, float]:
+    mapped = _mapped(trips)
     monthly = (
         mapped.group_by("month", *CELL_KEYS)
         .agg(pl.col("trip_count").sum())
@@ -61,31 +61,11 @@ def color_limits(activities: pl.DataFrame, calendar: pl.DataFrame) -> dict[str, 
     }
 
 
-def _endpoint_count(endpoint: str) -> pl.Expr:
-    return pl.col("trip_count").filter(pl.col("endpoint") == endpoint).sum()
-
-
-def _map_cells(
-    activities: pl.DataFrame, overlaps: pl.DataFrame, days: int
-) -> pl.DataFrame:
-    columns = (*CELL_KEYS, "endpoint", "trip_count")
-    rows = pl.concat(
-        [_mapped(activities).select(columns), _mapped(overlaps).select(columns)],
-        how="vertical",
-        rechunk=False,
-    )
+def _map_cells(trips: pl.DataFrame, days: int) -> pl.DataFrame:
     return (
-        rows.group_by(*CELL_KEYS)
-        .agg(
-            _endpoint_count("start").alias("starts"),
-            _endpoint_count("end").alias("ends"),
-            _endpoint_count("same_cell").alias("same_cell_rides"),
-        )
-        .with_columns(
-            (pl.col("starts") + pl.col("ends") - pl.col("same_cell_rides")).alias(
-                "trip_count"
-            )
-        )
+        _mapped(trips)
+        .group_by(*CELL_KEYS)
+        .agg(pl.col("trip_count").sum())
         .with_columns(
             (pl.col("trip_count") / max(days, 1)).alias("trips_per_day"),
             (
@@ -145,7 +125,7 @@ def _share_colorbar(maximum: float, exponent: float) -> dict:
     labels = [_percent(maximum * fraction) for fraction in fractions]
     labels[-1] = f"≥ {labels[-1]}"
     return _colorbar(
-        "Share of mapped ride counts",
+        "Share of mapped trips",
         [fraction**exponent for fraction in fractions],
         labels,
     )
@@ -191,28 +171,23 @@ def _grid(cells: pl.DataFrame, metric: str, maximum: float) -> go.Choroplethmap:
         colorbar=colorbar,
         showscale=not cells.is_empty(),
         marker={"opacity": 0.83, "line": {"width": 0}},
-        customdata=cells.select(
-            "trip_count", "starts", "ends", "trips_per_day", "trip_share"
-        ).rows(),
+        customdata=cells.select("trip_count", "trips_per_day", "trip_share").rows(),
         hovertemplate=(
-            "<b>Ride activity in this cell</b><br>"
-            "%{customdata[0]:,} distinct rides<br>"
-            "%{customdata[1]:,} starts<br>"
-            "%{customdata[2]:,} ends<br>"
-            "%{customdata[3]:,.2f} rides per selected calendar day<br>"
-            "%{customdata[4]:.2%} of mapped ride counts<extra></extra>"
+            "<b>Trips from this cell</b><br>"
+            "%{customdata[0]:,} trips<br>"
+            "%{customdata[1]:,.2f} trips per selected calendar day<br>"
+            "%{customdata[2]:.2%} of mapped trips<extra></extra>"
         ),
     )
 
 
 def map_figure(
-    activities: pl.DataFrame,
-    overlaps: pl.DataFrame,
+    trips: pl.DataFrame,
     days: int,
     limits: dict[str, float],
     metric: str,
 ) -> go.Figure:
-    cells = _map_cells(activities, overlaps, days)
+    cells = _map_cells(trips, days)
     trace = _grid(cells, metric, limits[metric])
     figure = go.Figure(data=[trace])
     figure.update_layout(
@@ -228,7 +203,7 @@ def map_figure(
     )
     if cells.is_empty():
         figure.add_annotation(
-            text="No mapped ride endpoints match this selection.",
+            text="No mapped trips match this selection.",
             x=0.5,
             y=0.5,
             xref="paper",
