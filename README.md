@@ -27,10 +27,10 @@ Git excludes the contents of `data/`.
 
 ## Tests
 
-Sync the locked development dependencies, install the Git hooks, and run the same quality checks as CI. Test fixtures are generated locally.
+Sync the locked development dependencies into `.venv`, the path used by the Git hooks. Then install the hooks and run the same quality checks as CI. Test fixtures are generated locally.
 
 ```bash
-uv sync --locked
+UV_PROJECT_ENVIRONMENT=.venv uv sync --locked
 .venv/bin/pre-commit install
 .venv/bin/pre-commit run --all-files
 ```
