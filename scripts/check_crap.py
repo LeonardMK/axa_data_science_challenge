@@ -1,5 +1,6 @@
-"""Run pytest and enforce a per-function CRAP threshold for Citi Bike code."""
+"""Collect pytest coverage and check Citi Bike CRAP scores in separate steps."""
 
+import argparse
 import ast
 from fractions import Fraction
 from pathlib import Path
@@ -10,6 +11,7 @@ from coverage import Coverage
 from radon.complexity import cc_visit_ast
 
 CRAP_LIMIT = 6
+COVERAGE_DATA = Path(".pytest_cache/crap.coverage")
 FUNCTION_NODES = (ast.FunctionDef, ast.AsyncFunctionDef)
 
 
@@ -47,18 +49,38 @@ def check_scores(coverage):
     return 0 if passed else 1
 
 
-def main():
-    if not any(Path("citibike").rglob("*.py")):
+def run_tests(has_application):
+    COVERAGE_DATA.unlink(missing_ok=True)
+    if not has_application:
         if not Path("tests").is_dir():
-            print("pytest and CRAP checks will run when application code or tests are added.")
+            print("pytest skipped: no application code or tests are present.")
             return 0
         return pytest.main(["-q"])
 
-    coverage = Coverage(source=["citibike"], data_file=None)
+    coverage = Coverage(source=["citibike"], data_file=str(COVERAGE_DATA.resolve()))
     with coverage.collect():
         result = pytest.main(["-q"])
-    if result:
-        return result
+    if result == pytest.ExitCode.OK:
+        COVERAGE_DATA.parent.mkdir(parents=True, exist_ok=True)
+        coverage.save()
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("step", choices=("test", "score"))
+    step = parser.parse_args().step
+    has_application = any(Path("citibike").rglob("*.py"))
+    if step == "test":
+        return run_tests(has_application)
+    if not has_application:
+        print("CRAP skipped: no Citi Bike application code is present.")
+        return 0
+    if not COVERAGE_DATA.is_file():
+        parser.exit(1, "Missing coverage data. Run the pytest step first.\n")
+
+    coverage = Coverage(data_file=str(COVERAGE_DATA.resolve()))
+    coverage.load()
     return check_scores(coverage)
 
 

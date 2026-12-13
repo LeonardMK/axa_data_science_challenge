@@ -7,9 +7,17 @@ repos:
         language: unsupported
         pass_filenames: false
         always_run: true
-      - id: pytest-crap
-        name: pytest and CRAP score
-        entry: .venv/bin/python -m scripts.check_crap
+      - id: pytest
+        name: pytest and coverage
+        entry: .venv/bin/python -m scripts.check_crap test
+        language: unsupported
+        pass_filenames: false
+        always_run: true
+        verbose: true
+        fail_fast: true
+      - id: crap
+        name: CRAP score
+        entry: .venv/bin/python -m scripts.check_crap score
         language: unsupported
         pass_filenames: false
         always_run: true

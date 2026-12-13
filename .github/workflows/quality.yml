@@ -24,5 +24,9 @@ jobs:
         run: |
           python -m venv .venv
           .venv/bin/python -m pip install -r requirements-dev.txt
-      - name: Run quality hooks
-        run: .venv/bin/pre-commit run --all-files --show-diff-on-failure
+      - name: Ruff lint
+        run: .venv/bin/pre-commit run ruff --all-files
+      - name: pytest and coverage
+        run: .venv/bin/pre-commit run pytest --all-files
+      - name: CRAP score
+        run: .venv/bin/pre-commit run crap --all-files
