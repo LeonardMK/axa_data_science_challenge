@@ -4,13 +4,11 @@ This repository prepares public NYC Citi Bike trips for an analysis of how a bik
 
 ## Import trip data
 
-Create a Python 3.13 virtual environment and install the pinned runtime dependency from the repository root. The download command retrieves about 7.2 GB from the [official Citi Bike archive](https://s3.amazonaws.com/tripdata/index.html). Allow additional disk space for the temporary build files and the final Parquet file.
+Install Python 3.13 and [uv](https://docs.astral.sh/uv/getting-started/installation/), then run these commands from the repository root. The download command retrieves about 7.2 GB from the [official Citi Bike archive](https://s3.amazonaws.com/tripdata/index.html). Allow additional disk space for the temporary build files and the final Parquet file.
 
 ```bash
-python3.13 -m venv .venv
-.venv/bin/python -m pip install -r requirements.txt
-.venv/bin/python -m citibike.download --data-dir data
-.venv/bin/python -m citibike.ingest --data-dir data
+uv run --locked --no-dev python -m citibike.download --data-dir data
+uv run --locked --no-dev python -m citibike.ingest --data-dir data
 ```
 
 The reproducible challenge snapshot covers December 2025 through November 2026. November was the latest published NYC month on December 13, 2026. Pass `--end-month YYYY-MM` to both commands to explicitly request a different twelve-month window.
@@ -29,9 +27,10 @@ Git excludes the contents of `data/`.
 
 ## Tests
 
-Install the development dependencies and run the tests with Python 3.13. The fixtures are generated locally.
+Sync the locked development dependencies, install the Git hooks, and run the same quality checks as CI. Test fixtures are generated locally.
 
 ```bash
-.venv/bin/python -m pip install -r requirements-dev.txt
-.venv/bin/python -m unittest discover -s tests -v
+uv sync --locked
+.venv/bin/pre-commit install
+.venv/bin/pre-commit run --all-files
 ```
