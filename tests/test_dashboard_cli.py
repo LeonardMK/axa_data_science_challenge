@@ -67,14 +67,27 @@ def test_prepare_uses_requested_calendar_window(
 )
 def test_serve_reads_parquet_and_starts_dash(tmp_path, serve_flags, host, port):
     path = tmp_path / "dashboard.parquet"
+    crash_path = tmp_path / "crashes.parquet"
     data = dashboard_data()
     data.write_parquet(path)
-    with patch("src.app.dashboard.create_app") as create_app:
-        main(["serve", "--data", str(path), *serve_flags])
+    with (
+        patch("src.app.crash_overlay.load_crashes") as load_crashes,
+        patch("src.app.dashboard.create_app") as create_app,
+    ):
+        main(["serve", "--data", str(path), "--crashes", str(crash_path), *serve_flags])
+    load_crashes.assert_called_once_with(crash_path)
     assert_frame_equal(create_app.call_args.args[0], data)
+    assert create_app.call_args.args[1] is load_crashes.return_value
     create_app.return_value.run.assert_called_once_with(
         host=host, port=port, debug=False
     )
+
+
+def test_serve_requires_an_explicit_crash_file(capsys):
+    with pytest.raises(SystemExit) as failure:
+        main(["serve", "--data", "dashboard.parquet"])
+    assert failure.value.code == 2
+    assert "required: --crashes" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(

@@ -35,8 +35,8 @@ def trips():
 
 
 @pytest.fixture
-def app(trips):
-    return create_app(trips)
+def app(trips, collisions):
+    return create_app(trips, collisions)
 
 
 def post_callback(app, outputs, inputs, changed):
@@ -74,7 +74,13 @@ def redraw_map(app, months, hours, metric):
             "map-description": "children",
             "map-legend": "children",
         },
-        {"month-filter": months, "hour-filter": hours, "map-metric": metric},
+        {
+            "month-filter": months,
+            "hour-filter": hours,
+            "map-metric": metric,
+            "show-crashes": [],
+            "selected-crash-cell": None,
+        },
         "map-metric",
     )
 
@@ -109,7 +115,9 @@ def test_dashboard_layout_and_styles_are_served(app):
         layout = client.get("/_dash-layout")
         assert layout.status_code == 200
         assert b"Bike Share Cover" in layout.data
-        assert b"Trips by start hour" in layout.data
+        assert b"Trips and crashes by local hour" in layout.data
+        assert b"Show cyclist-involved crashes" in layout.data
+        assert b"Crash details" in layout.data
         assert b"carto-positron" in layout.data
         assert b"Share of mapped trips" in layout.data
         assert b"24:00 excluded" in layout.data
@@ -134,7 +142,8 @@ def test_half_open_start_time_filter_counts_trips_in_all_views(app):
     assert result["hour-selection"]["children"] == "18:00–19:00 (19:00 excluded)"
     assert result["map-description"]["children"] == (
         "Missing start coordinates for 3 trips. "
-        "Start coordinates outside NYC map bounds for 2 trips."
+        "Start coordinates outside NYC map bounds for 2 trips. "
+        "Crashes omitted from the map for invalid or missing coordinates: 2."
     )
 
     (trace,) = result["trip-map"]["figure"]["data"]
@@ -143,12 +152,12 @@ def test_half_open_start_time_filter_counts_trips_in_all_views(app):
     assert first_cell == pytest.approx([15, 15 / 31, 15 / 20])
     assert second_cell == pytest.approx([5, 5 / 31, 5 / 20])
 
-    (hourly,) = result["hour-profile"]["figure"]["data"]
+    hourly = result["hour-profile"]["figure"]["data"][0]
     assert hourly["name"] == "Trips"
     assert hourly["x"] == [18]
     assert hourly["y"] == [25]
 
-    (monthly,) = result["month-profile"]["figure"]["data"]
+    monthly = result["month-profile"]["figure"]["data"][0]
     assert monthly["x"] == ["Jan 2024"]
     assert monthly["y"] == [25]
 
@@ -164,7 +173,7 @@ def test_empty_month_selection_combines_start_months(app):
     assert full["total-trips"]["children"] == "53"
     assert february["total-trips"]["children"] == "9"
 
-    (monthly,) = full["month-profile"]["figure"]["data"]
+    monthly = full["month-profile"]["figure"]["data"][0]
     assert monthly["x"] == ["Jan 2024", "Feb 2024"]
     assert monthly["y"] == [44, 9]
 
@@ -194,10 +203,11 @@ def test_trips_without_start_coordinates_still_count_in_charts(app):
     assert result["total-trips"]["children"] == "9"
     assert (
         result["map-description"]["children"]
-        == "Missing start coordinates for 9 trips."
+        == "Missing start coordinates for 9 trips. "
+        "Crashes omitted from the map for invalid or missing coordinates: 0."
     )
     assert result["trip-map"]["figure"]["layout"]["annotations"]
-    (hourly,) = result["hour-profile"]["figure"]["data"]
+    hourly = result["hour-profile"]["figure"]["data"][0]
     assert hourly["y"] == [9]
 
 

@@ -60,7 +60,10 @@ def _build_parser() -> argparse.ArgumentParser:
         "--data", type=Path, required=True, help="prepared dashboard Parquet file"
     )
     serve.add_argument(
-        "--crashes", type=Path, help="NYPD collision Parquet file from the crash import"
+        "--crashes",
+        type=Path,
+        required=True,
+        help="NYPD collision Parquet file covering the dashboard months",
     )
     serve.add_argument(
         "--host", default="127.0.0.1", help="listen address (default: %(default)s)"
@@ -81,16 +84,12 @@ def _run_command(args: argparse.Namespace) -> None:
     _serve(args.data, args.host, args.port, args.crashes)
 
 
-def _serve(path: Path, host: str, port: int, crashes: Path | None) -> None:
+def _serve(path: Path, host: str, port: int, crashes: Path) -> None:
     from .crash_overlay import load_crashes
     from .dashboard import create_app
 
     trips = load_dashboard_data(path)
-    app = (
-        create_app(trips)
-        if crashes is None
-        else create_app(trips, load_crashes(crashes))
-    )
+    app = create_app(trips, load_crashes(crashes))
     app.run(host=host, port=port, debug=False)
 
 

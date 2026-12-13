@@ -41,11 +41,11 @@ The export writes `data/operating_reports/monthly_operating_metrics.parquet`. It
 
 ## Explore trip activity
 
-Once the trip import has published `data/trips.parquet`, prepare the dashboard aggregates and start the app from the repository root.
+After the trip and NYPD imports have published `data/trips.parquet` and `data/crashes.parquet`, prepare the trip aggregates and start the dashboard from the repository root.
 
 ```bash
 uv run --locked --no-dev python main.py prepare --trips data/trips.parquet --output data/dashboard.parquet
-uv run --locked --no-dev --extra dashboard python main.py serve --data data/dashboard.parquet
+uv run --locked --no-dev --extra dashboard python main.py serve --data data/dashboard.parquet --crashes data/crashes.parquet
 ```
 
 Open the dashboard in your browser. The browser needs internet access to load the CARTO basemap. [Local dashboard](http://127.0.0.1:8050)
@@ -60,13 +60,7 @@ The map counts each trip in its 0.005° start cell. Its colors show trips in the
 
 Trips with missing start coordinates or start coordinates outside the fixed NYC map bounds contribute to the total and time charts. The map legend reports both reasons, and the relative color scale uses the total of mapped trips as its denominator.
 
-### Add cyclist-involved crashes
-
-After the NYPD import, start the dashboard with both datasets.
-
-```bash
-uv run --locked --no-dev --extra dashboard python main.py serve --data data/dashboard.parquet --crashes data/crashes.parquet
-```
+### Cyclist-involved crashes
 
 The collision file must cover all displayed dashboard months. A collision counts once when any of its five vehicle fields matches an approved bicycle or e-bike label. Matching uses the full label after trimming it and ignoring case. Pedicabs do not qualify as bicycles. A collision involving a pedicab and an E-Bike qualifies through the E-Bike.
 
