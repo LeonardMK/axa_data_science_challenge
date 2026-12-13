@@ -1,6 +1,7 @@
 import csv
 import io
 import sqlite3
+from contextlib import closing
 from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -50,7 +51,7 @@ class ImportTest(TestCase):
             database = run_import(DEFAULT_END_MONTH, self.data)
         network.assert_not_called()
 
-        with sqlite3.connect(database) as connection:
+        with closing(sqlite3.connect(database)) as connection:
             months = connection.execute(
                 "SELECT source_month, count(*) FROM trips GROUP BY source_month ORDER BY source_month"
             ).fetchall()
@@ -65,7 +66,7 @@ class ImportTest(TestCase):
         for month in self.months:
             self.write_archive(month, ["duplicate"])
         previous = self.data / "trips.sqlite"
-        with sqlite3.connect(previous) as connection:
+        with closing(sqlite3.connect(previous)) as connection, connection:
             connection.execute("CREATE TABLE previous_build (value TEXT)")
         contents = previous.read_bytes()
 
@@ -74,6 +75,35 @@ class ImportTest(TestCase):
 
         self.assertEqual(previous.read_bytes(), contents)
         self.assertEqual(list(self.data.glob(".trips-build-*")), [])
+
+    def test_exact_duplicate_prefers_the_start_month_archive(self):
+        for month in self.months:
+            self.write_archive(month, [month])
+        with ZipFile(self.cache / "202512-citibike-tripdata.zip") as source:
+            first_ride = source.read("trips_1.csv")
+        with ZipFile(self.cache / "202601-citibike-tripdata.zip", "a") as next_month:
+            next_month.writestr("overlap.csv", first_ride)
+
+        database = run_import(DEFAULT_END_MONTH, self.data)
+
+        with closing(sqlite3.connect(database)) as connection:
+            self.assertEqual(connection.execute("SELECT count(*) FROM trips").fetchone(), (12,))
+            source_month = connection.execute(
+                "SELECT source_month FROM trips WHERE ride_id = '2025-12'"
+            ).fetchone()
+            self.assertEqual(source_month, ("2025-12",))
+
+    def test_cross_archive_duplicate_without_start_month_copy_blocks_publication(self):
+        for month in self.months:
+            self.write_archive(month, [month])
+        self.write_archive(self.months[1], [self.months[1], "duplicate"], trip_month=self.months[0])
+        with ZipFile(self.cache / "202601-citibike-tripdata.zip") as source:
+            overlap = source.read("trips_2.csv")
+        with ZipFile(self.cache / "202602-citibike-tripdata.zip", "a") as later_month:
+            later_month.writestr("overlap.csv", overlap)
+
+        with self.assertRaisesRegex(ValueError, "absent from its start-month archive"):
+            run_import(DEFAULT_END_MONTH, self.data)
 
     def test_missing_month_stops_import(self):
         for month in self.months[:-1]:

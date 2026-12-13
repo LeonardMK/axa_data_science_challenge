@@ -12,7 +12,7 @@ docker compose run --build --rm ingest
 
 The reproducible challenge snapshot covers December 2025 through November 2026. November was the latest published NYC month on December 13, 2026. Pass `--end-month YYYY-MM` after the service name to explicitly request a different twelve-month window.
 
-The job streams every CSV member into `data/trips.sqlite` and records download sizes, SHA-256 digests, and row counts in the log. Complete archives are kept under `data/trips/` for subsequent builds. The job fails if a requested archive is missing or invalid, a ride ID is duplicated, or the trip starts do not cover the requested calendar months. On success it replaces the previous database atomically.
+The job streams every CSV member into `data/trips.sqlite` and records download sizes, SHA-256 digests, and row counts in the log. Complete archives are kept under `data/trips/` for subsequent builds. It counts a ride ID once when all thirteen imported trip fields match, preferring the archive for the month the ride started. The job fails on conflicting copies, missing or invalid archives, or trip starts that do not cover the requested calendar months. On success it replaces the previous database atomically.
 
 ## Data layout
 

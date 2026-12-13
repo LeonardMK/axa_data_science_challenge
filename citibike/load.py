@@ -2,8 +2,10 @@
 
 import csv
 import io
+import logging
 import sqlite3
 import zlib
+from collections import Counter
 from collections.abc import Iterable, Iterator
 from contextlib import closing
 from datetime import datetime
@@ -143,24 +145,44 @@ def _load_archive(
     return count
 
 
+def _validated_duplicate_rows(connection: sqlite3.Connection, ride_id: str) -> list[sqlite3.Row]:
+    cursor = connection.cursor()
+    cursor.row_factory = sqlite3.Row
+    primary, *duplicates = cursor.execute(
+        """
+        SELECT rowid AS duplicate_rowid, * FROM trips WHERE ride_id = ?
+        ORDER BY source_month = substr(started_at, 1, 7) DESC, rowid
+        """,
+        (ride_id,),
+    ).fetchall()
+    months = {row["source_month"] for row in (primary, *duplicates)}
+    if any(duplicate[1:-1] != primary[1:-1] for duplicate in duplicates):
+        raise ValueError(f"conflicting duplicate ride_id {ride_id!r} in {', '.join(sorted(months))}")
+    if len(months) > 1 and primary["started_at"][:7] not in months:
+        raise ValueError(f"duplicate ride_id {ride_id!r} is absent from its start-month archive")
+    return duplicates
+
+
+def _remove_exact_duplicates(connection: sqlite3.Connection) -> Counter[str]:
+    connection.execute("CREATE INDEX trips_ride_id_lookup ON trips (ride_id)")
+    connection.execute("""
+        CREATE TEMP TABLE duplicate_ride_ids AS
+        SELECT ride_id FROM trips GROUP BY ride_id HAVING count(*) > 1
+    """)
+    removed = Counter()
+    for (ride_id,) in connection.execute("SELECT ride_id FROM duplicate_ride_ids ORDER BY ride_id"):
+        duplicates = _validated_duplicate_rows(connection, ride_id)
+        connection.executemany(
+            "DELETE FROM trips WHERE rowid = ?", ((row["duplicate_rowid"],) for row in duplicates)
+        )
+        removed.update(row["source_month"] for row in duplicates)
+    connection.execute("DROP TABLE temp.duplicate_ride_ids")
+    connection.execute("DROP INDEX trips_ride_id_lookup")
+    return removed
+
+
 def _create_indexes(connection: sqlite3.Connection) -> None:
-    try:
-        connection.execute("CREATE UNIQUE INDEX trips_ride_id ON trips (ride_id)")
-    except sqlite3.IntegrityError as error:
-        duplicate = connection.execute(
-            """
-            SELECT ride_id, group_concat(DISTINCT source_month)
-            FROM trips
-            GROUP BY ride_id
-            HAVING count(*) > 1
-            ORDER BY ride_id
-            LIMIT 1
-            """
-        ).fetchone()
-        if duplicate is None:
-            raise
-        ride_id, months = duplicate
-        raise ValueError(f"duplicate ride_id {ride_id!r} in {months}") from error
+    connection.execute("CREATE UNIQUE INDEX trips_ride_id ON trips (ride_id)")
     connection.execute("CREATE INDEX trips_started_at ON trips (started_at)")
     connection.execute("""
         CREATE INDEX trips_start_station_started_at
@@ -183,5 +205,9 @@ def load_database(
             counts[archive.month] = _load_archive(connection, archive)
         if not counts:
             raise ValueError("no trip archives were provided")
+        removed = _remove_exact_duplicates(connection)
+        for month, count in removed.items():
+            counts[month] -= count
+        logging.info("Collapsed %s identical duplicate rows", removed.total())
         _create_indexes(connection)
     return counts
