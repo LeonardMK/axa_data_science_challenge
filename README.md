@@ -46,6 +46,20 @@ The map counts each trip in its 0.005° start cell. Its colors show trips in the
 
 Trips with missing start coordinates or start coordinates outside the fixed NYC map bounds contribute to the total and time charts. The map legend reports both reasons, and the relative color scale uses the total of mapped trips as its denominator.
 
+### Add cyclist-involved crashes
+
+After the NYPD import, start the dashboard with both datasets.
+
+```bash
+uv run --locked --no-dev --extra dashboard python -m citibike.dashboard_cli serve --data data/dashboard.parquet --crashes data/crashes.parquet
+```
+
+The collision file must cover all displayed dashboard months. A collision counts once when any of its five vehicle fields matches an approved bicycle or e-bike label. Matching uses the full label after trimming it and ignoring case. Pedicabs do not qualify as bicycles. A collision involving a pedicab and an E-Bike qualifies through the E-Bike.
+
+The time charts compare trip starts with reported crash times in New York local time. Both use the selected months and hours. Toggle the crash markers on the map and select a marker or trip cell to see the crash count and the sums of cyclists injured and killed in that cell. Clearing the selection restores totals for all locations, including crashes without valid map coordinates. The map status reports the number omitted for their coordinates.
+
+The NYPD totals cover reported crashes involving qualifying bicycles across the city. Citi Bike trip starts provide context about bike-share activity. The data sources cannot establish a Citi Bike crash rate.
+
 ## Tests
 
 Sync the locked development dependencies into `.venv`, the path used by the Git hooks. Then install the hooks and run the same quality checks as CI. Test fixtures are generated locally.
