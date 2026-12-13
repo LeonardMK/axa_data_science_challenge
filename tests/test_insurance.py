@@ -190,6 +190,8 @@ def test_dashboard_with_reports(tmp_path, reports):
     response = app.server.test_client().get("/_dash-layout")
     assert response.status_code == 200
     assert b"Insurance Simulator" in response.data
+    assert b"Mean membership stock" not in response.data
+    assert b"Estimated trips per member-year" in response.data
 
     def callback(prefix):
         return next(

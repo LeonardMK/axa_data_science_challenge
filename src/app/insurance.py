@@ -35,12 +35,11 @@ def summary(base):
             [
                 ("Reported trips", f"{row['trips']:,}"),
                 ("Annual member trips", f"{row['member_trips']:,}"),
-                ("Mean membership stock", f"{row['members']:,.0f}"),
                 ("Estimated trips per member-year", f"{row['usage']:,.1f}"),
             ]
         ),
         html.P(
-            "Citi Bike operating reports · Annual usage is estimated from member trips divided by mean monthly membership stock. Members can change during the year."
+            "Citi Bike operating reports · Trips per member-year are estimated from monthly totals."
         ),
         html.H2("Trip explorer"),
         html.P(
