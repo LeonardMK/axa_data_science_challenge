@@ -25,12 +25,33 @@ Before publishing, the import reads the staged Parquet back in batches and verif
 
 Git excludes the contents of `data/`.
 
+## Explore trip activity
+
+Once the trip import has published `data/trips.parquet`, prepare the dashboard aggregates and start the app from the repository root.
+
+```bash
+uv run --locked --no-dev python -m citibike.dashboard_cli prepare --trips data/trips.parquet --output data/dashboard.parquet
+uv run --locked --no-dev --extra dashboard python -m citibike.dashboard_cli serve --data data/dashboard.parquet
+```
+
+Open the dashboard in your browser. The browser needs internet access to load the CARTO basemap. [Local dashboard](http://127.0.0.1:8050)
+
+At startup, `serve` reads the prepared Parquet file once with Polars. The Dash callback closes over that DataFrame and keeps the aggregates in server memory. Changing a filter reaggregates the matching rows in memory and sends the updated figures and summary metrics to the browser. Each server process loads its own copy. Run `prepare` again after rebuilding the trip Parquet file or changing the analysis period, then restart `serve` to load the new aggregates.
+
+The default window covers December 2025 through November 2026. Override `--end-month YYYY-MM` to use the twelve months through a different end month. Pass both `--start-month YYYY-MM` and `--end-month YYYY-MM` for an explicit inclusive window. Preparation reads the start timestamp and coordinates from the trip Parquet file and requires at least one trip start in every requested month. Existing dashboard aggregates with separate endpoint data can still be served using their start records.
+
+An empty month selection includes all covered months. Each trip is counted by its start month and hour in New York local time. For example, 18:00–19:00 includes trips starting at or after 18:00 and before 19:00. A trip from 17:59 to 18:30 counts in the 17:00–18:00 window. The headline, hourly chart, and monthly chart show trip counts for the selected filters.
+
+The map counts each trip in its 0.005° start cell. Its colors show trips in the cell, trips per selected calendar day, or share of all mapped trips. Color scales stay fixed across filter changes. Hover shows each cell's actual values, including values above the color scale's upper limit.
+
+Trips with missing start coordinates or start coordinates outside the fixed NYC map bounds contribute to the total and time charts. The map legend reports both reasons, and the relative color scale uses the total of mapped trips as its denominator.
+
 ## Tests
 
 Sync the locked development dependencies into `.venv`, the path used by the Git hooks. Then install the hooks and run the same quality checks as CI. Test fixtures are generated locally.
 
 ```bash
-UV_PROJECT_ENVIRONMENT=.venv uv sync --locked
+UV_PROJECT_ENVIRONMENT=.venv uv sync --locked --extra dashboard
 .venv/bin/pre-commit install
 .venv/bin/pre-commit run --all-files
 ```
