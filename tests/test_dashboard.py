@@ -97,9 +97,10 @@ def redraw(app, months, hours):
 
 def test_dashboard_layout_and_styles_are_served(app):
     with app.server.test_client() as client:
-        assert b"Citi Bike trip explorer" in client.get("/").data
+        assert b"Bike Share Cover | Citi Bike trip explorer" in client.get("/").data
         layout = client.get("/_dash-layout")
         assert layout.status_code == 200
+        assert b"Bike Share Cover" in layout.data
         assert b"Trips by start hour" in layout.data
         assert b"carto-positron" in layout.data
         assert b"Share of mapped trips" in layout.data
@@ -111,7 +112,11 @@ def test_dashboard_layout_and_styles_are_served(app):
         assert b"Total trips" in layout.data
         assert b"Total points" not in layout.data
         assert b"map-layer" not in layout.data
-        assert client.get("/assets/dashboard.css").status_code == 200
+        assert b"claim-capacity" not in layout.data
+        assert b"operating-report-rate" not in layout.data
+        styles = client.get("/assets/dashboard.css")
+        assert styles.status_code == 200
+        assert b"--brand-blue: #00008f" in styles.data
 
 
 def test_half_open_start_time_filter_counts_trips_in_all_views(app):

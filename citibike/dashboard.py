@@ -17,10 +17,11 @@ from .dashboard_crashes import (
 )
 from .dashboard_map import DEFAULT_METRIC, METRIC_LABELS, color_limits, map_figure
 
-TRIP_COLOR = "#167563"
+APP_NAME = "Bike Share Cover"
+TRIP_COLOR = "#3032c1"
 ALL_HOURS = (0, 24)
-FONT = "system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
-INK = "#203738"
+FONT = "Source Sans 3, Segoe UI, system-ui, sans-serif"
+INK = "#1d2340"
 
 FILTER_INPUTS = (
     Input("month-filter", "value"),
@@ -78,7 +79,7 @@ def _chart(figure: go.Figure) -> go.Figure:
         plot_bgcolor="#FFFFFF",
         yaxis={
             "title": "Trips",
-            "gridcolor": "#DEEBE7",
+            "gridcolor": "#dce0ef",
             "rangemode": "tozero",
             "tickformat": ",~s",
             "fixedrange": True,
@@ -505,8 +506,12 @@ def _layout(
                 [
                     html.Div(
                         [
+                            html.P(APP_NAME, className="app-name"),
                             html.H1("Citi Bike trip explorer"),
-                            html.P("New York City · Trips by local start time"),
+                            html.P(
+                                "New York City · Trips by local start time",
+                                className="page-subtitle",
+                            ),
                         ],
                         className="page-width",
                     ),
@@ -664,7 +669,7 @@ def create_app(data: pl.DataFrame, collisions: pl.DataFrame | None = None) -> Da
     )
     app = Dash(
         __name__,
-        title="Citi Bike trip explorer",
+        title=f"{APP_NAME} | Citi Bike trip explorer",
         assets_folder=str(Path(__file__).with_name("assets")),
         update_title=None,
     )
