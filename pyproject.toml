@@ -2,7 +2,7 @@
 name = "axa-data-science-challenge"
 version = "0.1.0"
 requires-python = ">=3.13,<3.14"
-dependencies = []
+dependencies = ["polars==1.36.1"]
 
 [dependency-groups]
 dev = [

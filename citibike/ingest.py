@@ -3,33 +3,46 @@
 import argparse
 import fcntl
 import logging
-import sqlite3
-from contextlib import closing
+from collections import Counter
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import IO
 from zipfile import BadZipFile
 
+import polars as pl
+
 from .download import local_archive
-from .load import load_database
+from .load import TRIP_SCHEMA, write_trips_parquet
 from .period import DEFAULT_END_MONTH, months_ending
 
 
-def validate_trip_months(database: Path, months: tuple[str, ...]) -> None:
-    with closing(sqlite3.connect(database)) as connection:
-        earliest = connection.execute("SELECT min(started_at) FROM trips").fetchone()[0]
-        latest = connection.execute("SELECT max(started_at) FROM trips").fetchone()[0]
-        if earliest[:7] < months[0] or latest[:7] > months[-1]:
-            raise ValueError(
-                f"Trip starts span {earliest} to {latest}, outside {months[0]} to {months[-1]}."
-            )
+def validate_ride_ids(ids: pl.Series, previous: str | None) -> str:
+    if ids.null_count() or (ids.str.strip_chars() == "").any():
+        raise ValueError("The Parquet file contains a missing ride_id.")
+    if previous is not None and ids[0] <= previous:
+        raise ValueError("The Parquet file contains duplicate or unsorted ride IDs.")
+    if (ids.slice(1) <= ids.slice(0, len(ids) - 1)).any():
+        raise ValueError("The Parquet file contains duplicate or unsorted ride IDs.")
+    return ids[-1]
 
-        for month in months:
-            first_trip = connection.execute(
-                "SELECT min(started_at) FROM trips WHERE started_at >= ?", (month,)
-            ).fetchone()[0]
-            if first_trip is None or first_trip[:7] != month:
-                raise ValueError(f"No rides started in the requested month {month}.")
+
+def verify_parquet(output: Path, expected: dict[str, int]) -> None:
+    logging.info("Verifying Parquet schema, ride IDs and coverage of the requested months")
+    trips = pl.scan_parquet(output, glob=False)
+    if trips.collect_schema() != TRIP_SCHEMA:
+        raise ValueError("The Parquet file has an unexpected trip schema.")
+    archive_counts = Counter()
+    start_months = set()
+    previous_id = None
+    for batch in trips.collect_batches(chunk_size=250_000, maintain_order=True, engine="streaming"):
+        previous_id = validate_ride_ids(batch["ride_id"], previous_id)
+        archive_counts.update(dict(batch.group_by("source_month").len().iter_rows()))
+        start_months.update(batch["started_at"].str.slice(0, 7).unique())
+    if dict(archive_counts) != expected:
+        raise ValueError(f"Unexpected Parquet row counts by source month: {dict(archive_counts)}.")
+    for month in expected.keys() - start_months:
+        raise ValueError(f"No rides started in the requested month {month}.")
+    logging.info("Verified %s trips in the Parquet file", archive_counts.total())
 
 
 def acquire_import_lock(lock: IO[str], data_dir: Path) -> None:
@@ -45,26 +58,26 @@ def validate_archive_counts(counts: dict[str, int], months: tuple[str, ...]) -> 
 
 
 def run_import(end_month: str, data_dir: Path) -> Path:
-    """Build the database off to the side and publish it only on success."""
+    """Stage the Parquet file and publish it only after verification."""
     months = months_ending(end_month)
     data_dir.mkdir(parents=True, exist_ok=True)
-    database = data_dir / "trips.sqlite"
+    output = data_dir / "trips.parquet"
 
     with (data_dir / ".trips.lock").open("a") as lock:
         acquire_import_lock(lock, data_dir)
         with TemporaryDirectory(prefix=".trips-build-", dir=data_dir) as build_dir:
-            staged = Path(build_dir) / database.name
+            staged = Path(build_dir) / output.name
             archives = [local_archive(month, data_dir / "trips") for month in months]
-            counts = load_database(staged, archives)
+            counts = write_trips_parquet(staged, archives)
 
             validate_archive_counts(counts, months)
-            validate_trip_months(staged, months)
-            staged.replace(database)
+            verify_parquet(staged, counts)
+            staged.replace(output)
 
     for month, count in counts.items():
         logging.info("%s: %s trips", month, count)
-    logging.info("Published %s trips to %s", sum(counts.values()), database)
-    return database
+    logging.info("Published %s trips to %s", sum(counts.values()), output)
+    return output
 
 
 def main() -> None:
@@ -75,13 +88,13 @@ def main() -> None:
         help="last source month in YYYY-MM format (default: %(default)s)",
     )
     parser.add_argument(
-        "--data-dir", type=Path, required=True, help="archive cache and database directory"
+        "--data-dir", type=Path, required=True, help="archive cache and Parquet output directory"
     )
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     try:
         run_import(args.end_month, args.data_dir)
-    except (OSError, RuntimeError, ValueError, BadZipFile, sqlite3.Error) as exc:
+    except (OSError, RuntimeError, ValueError, BadZipFile, pl.exceptions.PolarsError) as exc:
         parser.exit(1, f"Import failed: {exc}\n")
 
 
