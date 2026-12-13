@@ -53,6 +53,8 @@ class ImportTest(TestCase):
         network.assert_not_called()
 
         with closing(sqlite3.connect(database)) as connection:
+            columns = connection.execute("PRAGMA table_info(trips)").fetchall()
+            self.assertEqual([column[1] for column in columns if column[5]], ["ride_id"])
             months = connection.execute(
                 "SELECT source_month, count(*) FROM trips GROUP BY source_month ORDER BY source_month"
             ).fetchall()

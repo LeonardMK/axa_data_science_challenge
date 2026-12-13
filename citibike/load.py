@@ -181,8 +181,22 @@ def _remove_exact_duplicates(connection: sqlite3.Connection) -> Counter[str]:
     return removed
 
 
+def _publish_primary_key_table(connection: sqlite3.Connection) -> None:
+    connection.execute("ALTER TABLE trips RENAME TO staged_trips")
+    connection.execute(CREATE_TRIPS.replace("ride_id TEXT NOT NULL", "ride_id TEXT NOT NULL PRIMARY KEY"))
+    connection.execute("INSERT INTO trips SELECT * FROM staged_trips")
+    connection.execute("DROP TABLE staged_trips")
+
+
+def _validate_loaded_rows(connection: sqlite3.Connection, expected: int) -> None:
+    actual = connection.execute("SELECT count(*) FROM trips").fetchone()[0]
+    if actual != expected:
+        raise ValueError(f"Expected {expected} trips after deduplication, found {actual}")
+    if connection.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
+        raise ValueError("SQLite integrity check failed")
+
+
 def _create_indexes(connection: sqlite3.Connection) -> None:
-    connection.execute("CREATE UNIQUE INDEX trips_ride_id ON trips (ride_id)")
     connection.execute("CREATE INDEX trips_started_at ON trips (started_at)")
     connection.execute("""
         CREATE INDEX trips_start_station_started_at
@@ -205,9 +219,13 @@ def load_database(
             counts[archive.month] = _load_archive(connection, archive)
         if not counts:
             raise ValueError("no trip archives were provided")
+        input_rows = sum(counts.values())
         removed = _remove_exact_duplicates(connection)
         for month, count in removed.items():
             counts[month] -= count
         logging.info("Collapsed %s identical duplicate rows", removed.total())
+        _publish_primary_key_table(connection)
         _create_indexes(connection)
+        _validate_loaded_rows(connection, input_rows - removed.total())
+        logging.info("Reconciled %s input rows to %s published trips", input_rows, sum(counts.values()))
     return counts
