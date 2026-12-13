@@ -25,6 +25,16 @@ Before publishing, the import reads the staged Parquet back in batches and verif
 
 Git excludes the contents of `data/`.
 
+## Export Citi Bike monthly operating reports
+
+Place the CSV extracted from the May 2025 through April 2026 reports at `data/operating_reports/monthly_operating_metrics.csv`. Run the following command from the repository root.
+
+```bash
+uv run --locked --no-dev python -m citibike.operating_reports --data-dir data
+```
+
+The export writes `data/operating_reports/monthly_operating_metrics.parquet`. It requires one row per report month and retains the CSV columns and values, including the source PDF, page numbers, and reported zeroes. Counts, distance in miles, and page numbers are stored as integers. The export validates the staged Parquet against the CSV before publishing it.
+
 ## Explore trip activity
 
 Once the trip import has published `data/trips.parquet`, prepare the dashboard aggregates and start the app from the repository root.
