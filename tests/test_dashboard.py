@@ -3,10 +3,10 @@ from datetime import date
 import polars as pl
 import pytest
 
-from citibike.dashboard import create_app
-from citibike.dashboard_crashes import CRASH_FIELDS, CRASH_MEASURES
-from citibike.dashboard_data import DASHBOARD_SCHEMA
-from crashes.schema import CRASH_SCHEMA
+from axa_data_science_challenge.app.crash_overlay import CRASH_FIELDS, CRASH_MEASURES
+from axa_data_science_challenge.app.dashboard import create_app
+from axa_data_science_challenge.app.data import DASHBOARD_SCHEMA
+from axa_data_science_challenge.crashes.schema import CRASH_SCHEMA
 
 JAN = "2024-01"
 FEB = "2024-02"
@@ -475,7 +475,7 @@ def test_crash_source_requires_dashboard_month_coverage(trips, collisions):
 def test_crash_parquet_is_checked_by_dashboard_cli(tmp_path, trips, collisions, kind):
     from unittest.mock import patch
 
-    from citibike.dashboard_cli import main
+    from axa_data_science_challenge.app.cli import main
 
     trip_path = tmp_path / "dashboard.parquet"
     crash_path = tmp_path / "crashes.parquet"
@@ -488,7 +488,7 @@ def test_crash_parquet_is_checked_by_dashboard_cli(tmp_path, trips, collisions, 
         )
 
     args = ["serve", "--data", str(trip_path), "--crashes", str(crash_path)]
-    with patch("citibike.dashboard.create_app") as create:
+    with patch("axa_data_science_challenge.app.dashboard.create_app") as create:
         if kind == "valid":
             main(args)
             assert create.call_args.args[1].equals(collisions)

@@ -1,8 +1,8 @@
 import polars as pl
 import pytest
 
-from citibike.dashboard_data import DASHBOARD_SCHEMA
-from citibike.dashboard_map import color_limits, map_figure
+from axa_data_science_challenge.app.data import DASHBOARD_SCHEMA
+from axa_data_science_challenge.app.map import color_limits, map_figure
 
 
 @pytest.fixture

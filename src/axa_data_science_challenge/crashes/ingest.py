@@ -11,9 +11,8 @@ from tempfile import TemporaryDirectory
 
 import polars as pl
 
-from citibike.ingest import acquire_import_lock
-from citibike.period import DEFAULT_END_MONTH, months_ending
-
+from ..import_lock import acquire_import_lock
+from ..periods import DEFAULT_END_MONTH, months_ending
 from .schema import COORDINATES, COUNTS, CRASH_SCHEMA, FIELDS, REQUIRED
 
 

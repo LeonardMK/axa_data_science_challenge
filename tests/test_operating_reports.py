@@ -5,7 +5,10 @@ import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
 
-from citibike.operating_reports import REPORT_SCHEMA, export_operating_reports
+from axa_data_science_challenge.operating_reports import (
+    REPORT_SCHEMA,
+    export_operating_reports,
+)
 
 REPORT_MONTHS = (
     "2025-05", "2025-06", "2025-07", "2025-08", "2025-09", "2025-10",

@@ -4,9 +4,8 @@ from pathlib import Path
 
 import polars as pl
 
-from crashes.schema import CRASH_SCHEMA, FIELDS
-
-from .dashboard_data import map_coordinate_columns
+from ..crashes.schema import CRASH_SCHEMA, FIELDS
+from .data import map_coordinate_columns
 
 BICYCLE_TYPES = (
     "bicycle",

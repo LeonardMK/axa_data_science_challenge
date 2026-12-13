@@ -1,19 +1,19 @@
 """Import local archives and publish twelve months of NYC Citi Bike trips."""
 
 import argparse
-import fcntl
 import logging
 from collections import Counter
 from pathlib import Path
 from tempfile import TemporaryDirectory
-from typing import IO
 from zipfile import BadZipFile
 
 import polars as pl
 
+from ..import_lock import acquire_import_lock
+from ..periods import DEFAULT_END_MONTH, months_ending
 from .download import local_archive
-from .load import TRIP_SCHEMA, write_trips_parquet
-from .period import DEFAULT_END_MONTH, months_ending
+from .load import write_trips_parquet
+from .schema import TRIP_SCHEMA
 
 
 def validate_ride_ids(ids: pl.Series, previous: str | None) -> str:
@@ -45,13 +45,6 @@ def verify_parquet(output: Path, expected: dict[str, int]) -> None:
         outside = sorted(start_months - expected.keys())
         raise ValueError(f"Citi Bike ride-start month coverage differs. Missing: {missing}. Outside: {outside}.")
     logging.info("Verified %s trips in the Parquet file", archive_counts.total())
-
-
-def acquire_import_lock(lock: IO[str], data_dir: Path) -> None:
-    try:
-        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except BlockingIOError as exc:
-        raise RuntimeError(f"An import is already running in {data_dir}.") from exc
 
 
 def validate_archive_counts(counts: dict[str, int], months: tuple[str, ...]) -> None:
