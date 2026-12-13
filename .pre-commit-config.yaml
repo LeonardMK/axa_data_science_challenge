@@ -1,0 +1,24 @@
+repos:
+  - repo: local
+    hooks:
+      - id: ruff
+        name: Ruff lint
+        entry: .venv/bin/python -m ruff check .
+        language: unsupported
+        pass_filenames: false
+        always_run: true
+      - id: pytest
+        name: pytest and coverage
+        entry: .venv/bin/python -m coverage run --source=citibike,scripts --data-file=.pytest_cache/crap.coverage -m pytest -q
+        language: unsupported
+        pass_filenames: false
+        always_run: true
+        verbose: true
+        fail_fast: true
+      - id: crap
+        name: CRAP score
+        entry: .venv/bin/python -m scripts.check_crap
+        language: unsupported
+        pass_filenames: false
+        always_run: true
+        verbose: true
