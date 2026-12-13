@@ -10,8 +10,9 @@ from unittest.mock import patch
 from zipfile import ZipFile
 
 from citibike.download import download_archive
-from citibike.ingest import DEFAULT_END_MONTH, months_ending, run_import
+from citibike.ingest import run_import
 from citibike.load import SOURCE_COLUMNS
+from citibike.period import DEFAULT_END_MONTH, months_ending
 
 
 class ImportTest(TestCase):
@@ -109,12 +110,11 @@ class ImportTest(TestCase):
         for month in self.months[:-1]:
             self.write_archive(month, [month])
 
-        with patch("citibike.download.urlopen", side_effect=OSError("archive unavailable")) as network:
-            with self.assertRaisesRegex(OSError, "archive unavailable"):
+        with patch("citibike.download.urlopen", side_effect=AssertionError("unexpected network request")) as network:
+            with self.assertRaisesRegex(FileNotFoundError, "202611-citibike-tripdata.zip"):
                 run_import(DEFAULT_END_MONTH, self.data)
 
-        network.assert_called_once()
-        self.assertIn("202611-citibike-tripdata.zip", network.call_args.args[0])
+        network.assert_not_called()
         self.assertFalse((self.data / "trips.sqlite").exists())
 
     def test_invalid_cached_archive_stops_without_an_alternate_download(self):

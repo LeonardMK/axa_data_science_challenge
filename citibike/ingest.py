@@ -1,51 +1,18 @@
-"""Download and publish twelve months of NYC Citi Bike trips."""
+"""Import local archives and publish twelve months of NYC Citi Bike trips."""
 
 import argparse
 import fcntl
 import logging
 import sqlite3
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing
-from datetime import date
-from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import IO
 from zipfile import BadZipFile
 
-from .download import DownloadedArchive, download_archive
+from .download import local_archive
 from .load import load_database
-
-DEFAULT_END_MONTH = "2026-11"
-MONTH_COUNT = 12
-DOWNLOAD_WORKERS = 4
-
-
-def months_ending(end_month: str) -> tuple[str, ...]:
-    """Return the twelve consecutive calendar months ending at end_month."""
-    try:
-        end = date.fromisoformat(f"{end_month}-01")
-    except ValueError as exc:
-        raise ValueError("End month must be in YYYY-MM format.") from exc
-    last = end.year * 12 + end.month - 1
-    if last < 12 + MONTH_COUNT - 1:
-        raise ValueError("End month must have eleven preceding calendar months.")
-    return tuple(
-        f"{month_index // 12:04d}-{month_index % 12 + 1:02d}"
-        for month_index in range(last - MONTH_COUNT + 1, last + 1)
-    )
-
-
-def fetch_month(month: str, cache_dir: Path) -> DownloadedArchive:
-    logging.info("Checking official archive for %s", month)
-    archive = download_archive(month, cache_dir)
-    logging.info(
-        "Archive ready: %s (%s bytes, SHA-256 %s)",
-        archive.url,
-        archive.size_bytes,
-        archive.sha256,
-    )
-    return archive
+from .period import DEFAULT_END_MONTH, months_ending
 
 
 def validate_trip_months(database: Path, months: tuple[str, ...]) -> None:
@@ -72,6 +39,11 @@ def acquire_import_lock(lock: IO[str], data_dir: Path) -> None:
         raise RuntimeError(f"An import is already running in {data_dir}.") from exc
 
 
+def validate_archive_counts(counts: dict[str, int], months: tuple[str, ...]) -> None:
+    if tuple(counts) != months or any(count <= 0 for count in counts.values()):
+        raise RuntimeError("The build did not contain all twelve requested months.")
+
+
 def run_import(end_month: str, data_dir: Path) -> Path:
     """Build the database off to the side and publish it only on success."""
     months = months_ending(end_month)
@@ -82,15 +54,10 @@ def run_import(end_month: str, data_dir: Path) -> Path:
         acquire_import_lock(lock, data_dir)
         with TemporaryDirectory(prefix=".trips-build-", dir=data_dir) as build_dir:
             staged = Path(build_dir) / database.name
-            fetch = partial(fetch_month, cache_dir=data_dir / "trips")
-            executor = ThreadPoolExecutor(max_workers=DOWNLOAD_WORKERS)
-            try:
-                counts = load_database(staged, executor.map(fetch, months))
-            finally:
-                executor.shutdown(cancel_futures=True)
+            archives = [local_archive(month, data_dir / "trips") for month in months]
+            counts = load_database(staged, archives)
 
-            if tuple(counts) != months or any(count <= 0 for count in counts.values()):
-                raise RuntimeError("The build did not contain all twelve requested months.")
+            validate_archive_counts(counts, months)
             validate_trip_months(staged, months)
             staged.replace(database)
 

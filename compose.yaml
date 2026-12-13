@@ -1,5 +1,6 @@
 services:
   ingest:
     build: .
+    network_mode: none
     volumes:
       - ./data:/app/data

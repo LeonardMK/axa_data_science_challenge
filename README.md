@@ -7,12 +7,13 @@ This repository prepares public NYC Citi Bike trips for an analysis of how a bik
 Install Docker with Compose. The first run downloads about 7.2 GB from the [official Citi Bike archive](https://s3.amazonaws.com/tripdata/index.html). Allow additional disk space for the database and indexes.
 
 ```bash
+python3 -m citibike.download --data-dir data
 docker compose run --build --rm ingest
 ```
 
-The reproducible challenge snapshot covers December 2025 through November 2026. November was the latest published NYC month on December 13, 2026. Pass `--end-month YYYY-MM` after the service name to explicitly request a different twelve-month window.
+The reproducible challenge snapshot covers December 2025 through November 2026. November was the latest published NYC month on December 13, 2026. Pass `--end-month YYYY-MM` to both commands to explicitly request a different twelve-month window.
 
-The job streams every CSV member into `data/trips.sqlite` and records download sizes, SHA-256 digests, and row counts in the log. Complete archives are kept under `data/trips/` for subsequent builds. It counts a ride ID once when all thirteen imported trip fields match, preferring the archive for the month the ride started. The job fails on conflicting copies, missing or invalid archives, or trip starts that do not cover the requested calendar months. On success it replaces the previous database atomically.
+The download script runs separately. The Compose job uses local ZIP files only and exits with an error if an archive is missing. The job streams every CSV member into `data/trips.sqlite` and reports imported row counts. The download script logs archive sizes and SHA-256 digests. Complete archives are kept under `data/trips/` for subsequent builds. It counts a ride ID once when all thirteen imported trip fields match, preferring the archive for the month the ride started. The job fails on conflicting copies, missing or invalid archives, or trip starts that do not cover the requested calendar months. On success it replaces the previous database atomically.
 
 ## Data layout
 
