@@ -1,8 +1,8 @@
 import polars as pl
 import pytest
 
-from axa_data_science_challenge.app.data import DASHBOARD_SCHEMA
-from axa_data_science_challenge.app.map import color_limits, map_figure
+from src.app.data import DASHBOARD_SCHEMA
+from src.app.map import color_limits, map_figure
 
 
 @pytest.fixture

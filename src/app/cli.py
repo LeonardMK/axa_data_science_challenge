@@ -34,7 +34,7 @@ def load_dashboard_data(path: Path) -> pl.DataFrame:
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="python -m axa_data_science_challenge", description=__doc__)
+    parser = argparse.ArgumentParser(prog="python main.py", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     prepare = commands.add_parser(
         "prepare",

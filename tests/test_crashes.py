@@ -7,9 +7,9 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from axa_data_science_challenge.crashes.ingest import run_import
-from axa_data_science_challenge.crashes.schema import CRASH_SCHEMA, FIELDS, REQUIRED
-from axa_data_science_challenge.periods import DEFAULT_END_MONTH, months_ending
+from src.crashes.ingest import run_import
+from src.crashes.schema import CRASH_SCHEMA, FIELDS, REQUIRED
+from src.periods import DEFAULT_END_MONTH, months_ending
 
 
 def make_snapshot(data_dir: Path, change=None):
@@ -93,7 +93,7 @@ def test_duplicate_collision_id_fails(tmp_path):
 def test_download_records_snapshot_metadata(tmp_path, monkeypatch):
     import io
 
-    from axa_data_science_challenge.crashes import download
+    from src.crashes import download
 
     stream = io.StringIO(newline="")
     csv.writer(stream).writerow(FIELDS)
@@ -114,7 +114,7 @@ def test_download_records_snapshot_metadata(tmp_path, monkeypatch):
 def test_download_rejects_truncated_file_without_replacing_snapshot(tmp_path, monkeypatch):
     import io
 
-    from axa_data_science_challenge.crashes import download
+    from src.crashes import download
 
     previous = make_snapshot(tmp_path)
     contents = previous.read_bytes()
@@ -132,7 +132,7 @@ def test_download_rejects_truncated_file_without_replacing_snapshot(tmp_path, mo
 def test_download_rejects_embedded_server_error(tmp_path, monkeypatch):
     import io
 
-    from axa_data_science_challenge.crashes import download
+    from src.crashes import download
 
     previous = make_snapshot(tmp_path)
     contents = previous.read_bytes()
@@ -153,7 +153,7 @@ def test_download_rejects_embedded_server_error(tmp_path, monkeypatch):
 def test_download_requests_only_the_selected_period():
     from urllib.parse import parse_qs, urlparse
 
-    from axa_data_science_challenge.crashes.download import snapshot_url
+    from src.crashes.download import snapshot_url
 
     query = parse_qs(urlparse(snapshot_url(DEFAULT_END_MONTH)).query)
     assert query["$where"] == ["crash_date >= '2025-05-01T00:00:00' AND crash_date < '2026-05-01T00:00:00'"]
@@ -182,7 +182,7 @@ def test_names_missing_nypd_month(tmp_path):
 def test_download_rejects_api_limit(tmp_path, monkeypatch):
     import io
 
-    from axa_data_science_challenge.crashes import download
+    from src.crashes import download
 
     stream = io.StringIO(newline="")
     writer = csv.writer(stream)
@@ -223,7 +223,7 @@ def test_rejects_snapshot_row_count_mismatch(tmp_path):
 
 
 def test_failed_parquet_readback_preserves_previous_output(tmp_path, monkeypatch):
-    from axa_data_science_challenge.crashes import ingest
+    from src.crashes import ingest
 
     make_snapshot(tmp_path)
     result = run_import(tmp_path, DEFAULT_END_MONTH)
