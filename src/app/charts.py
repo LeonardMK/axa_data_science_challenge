@@ -5,11 +5,10 @@ from collections.abc import Sequence
 import plotly.graph_objects as go
 import polars as pl
 
-from .crash_overlay import CRASH_COLOR, CRASH_LABELS
+from .brand import COLORS
+from .crash_overlay import CRASH_LABELS
 
-TRIP_COLOR = "#3032c1"
 FONT = "Source Sans 3, Segoe UI, system-ui, sans-serif"
-INK = "#1d2340"
 
 
 def _empty_annotation(figure: go.Figure, label: str) -> None:
@@ -20,23 +19,23 @@ def _empty_annotation(figure: go.Figure, label: str) -> None:
         xref="paper",
         yref="paper",
         showarrow=False,
-        bgcolor="#FFFFFF",
+        bgcolor=COLORS["surface"],
         borderpad=10,
-        font={"color": INK, "family": FONT, "size": 13},
+        font={"color": COLORS["ink"], "family": FONT, "size": 13},
     )
 
 
 def _chart(figure: go.Figure) -> go.Figure:
     figure.update_layout(
-        font={"family": FONT, "size": 11, "color": INK},
+        font={"family": FONT, "size": 11, "color": COLORS["ink"]},
         template="none",
         margin={"l": 54, "r": 14, "t": 20, "b": 38},
         showlegend=False,
-        paper_bgcolor="#FFFFFF",
-        plot_bgcolor="#FFFFFF",
+        paper_bgcolor=COLORS["surface"],
+        plot_bgcolor=COLORS["surface"],
         yaxis={
             "title": "Trips",
-            "gridcolor": "#dce0ef",
+            "gridcolor": COLORS["border"],
             "rangemode": "tozero",
             "tickformat": ",~s",
             "fixedrange": True,
@@ -70,7 +69,7 @@ def _add_crash_profile(
             y=counts["crash_count"].to_list(),
             yaxis="y2",
             mode="lines+markers",
-            line={"color": CRASH_COLOR, "width": 2.5, "dash": "dash"},
+            line={"color": COLORS["crash-series"], "width": 2.5, "dash": "dash"},
             marker={"symbol": "diamond", "size": 6},
             hovertemplate=f"<b>{hover_period}</b><br>%{{y:,}} cyclist-involved crashes<extra></extra>",
         )
@@ -80,7 +79,7 @@ def _add_crash_profile(
 def _crash_axis(figure: go.Figure) -> None:
     figure.update_layout(
         yaxis2={
-            "title": {"text": "Crashes", "font": {"color": CRASH_COLOR}},
+            "title": {"text": "Crashes", "font": {"color": COLORS["crash-series"]}},
             "overlaying": "y",
             "side": "right",
             "rangemode": "tozero",
@@ -110,8 +109,8 @@ def hour_figure(
                 x=counts["hour"].to_list(),
                 y=counts["trip_count"].to_list(),
                 mode="lines+markers",
-                line={"color": TRIP_COLOR, "width": 2.5},
-                marker={"color": TRIP_COLOR, "size": 5},
+                line={"color": COLORS["accent"], "width": 2.5},
+                marker={"color": COLORS["accent"], "size": 5},
                 hovertemplate="<b>%{x:02d}:00</b><br>%{y:,} trips<extra></extra>",
             )
         )
@@ -145,7 +144,7 @@ def month_figure(
                     name="Trips",
                     x=counts["month_label"].to_list(),
                     y=counts["trip_count"].to_list(),
-                    marker={"color": TRIP_COLOR},
+                    marker={"color": COLORS["accent"]},
                     hovertemplate="<b>%{x}</b><br>%{y:,} trips<extra></extra>",
                 )
             ]

@@ -1,0 +1,16 @@
+{
+  "colors": {
+    "brand-blue": "#00008f",
+    "brand-red": "#ff1721",
+    "accent": "#3032c1",
+    "ink": "#1d2340",
+    "muted": "#505873",
+    "border": "#dce0ef",
+    "surface": "#ffffff",
+    "background": "#f4f6fc",
+    "header-copy": "#e9edff",
+    "crash-series": "#a70d26",
+    "selection-outline": "#00005b"
+  },
+  "trip-ramp-tints": ["#edf0ff", "#c2caff", "#8593ed", "#4a52c9"]
+}

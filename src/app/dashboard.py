@@ -7,9 +7,9 @@ import plotly.graph_objects as go
 import polars as pl
 from dash import Dash, Input, Output, ctx, dcc, html, no_update
 
+from .brand import COLORS, palette_style
 from .charts import hour_figure, month_figure
 from .crash_overlay import (
-    CRASH_COLOR,
     CRASH_LABELS,
     CRASH_MEASURES,
     crash_cells,
@@ -457,7 +457,7 @@ def _map_legend(figure: go.Figure, show_crashes: bool) -> list:
                 [
                     html.Span(
                         className="map-legend-dot",
-                        style={"backgroundColor": CRASH_COLOR},
+                        style={"backgroundColor": COLORS["crash-series"]},
                         **{"aria-hidden": "true"},
                     ),
                     CRASH_LABELS[0],
@@ -569,6 +569,9 @@ def create_app(data: pl.DataFrame, collisions: pl.DataFrame | None = None) -> Da
         title=f"{APP_NAME} | Citi Bike trip explorer",
         assets_folder=str(Path(__file__).with_name("assets")),
         update_title=None,
+    )
+    app.index_string = app.index_string.replace(
+        "{%css%}", "{%css%}\n" + palette_style(), 1
     )
     app.layout = _layout(
         calendar,
