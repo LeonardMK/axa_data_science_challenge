@@ -12,7 +12,8 @@ def test_application_name():
     assert application_name() == "Citi Bike"
 
 
-def test_running_main_without_arguments_starts_dashboard(monkeypatch):
+def test_running_main_without_arguments_starts_dashboard(monkeypatch, tmp_path):
+    monkeypatch.chdir(tmp_path)
     from unittest.mock import patch
 
     monkeypatch.setattr(sys, "argv", ["src.main"])

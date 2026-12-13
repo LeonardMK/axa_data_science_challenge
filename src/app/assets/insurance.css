@@ -1,0 +1,174 @@
+.annual-nav, .annual-cards > div, .annual-table, .scenario-controls, .decision {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+}
+.annual {
+    --annual-nav-height: 56px;
+    --annual-nav-gap: 8px;
+}
+
+.annual-nav {
+    position: sticky;
+    inset-block-start: var(--annual-nav-gap);
+    z-index: 4;
+    display: grid;
+    grid-template-columns: repeat(3, max-content);
+    min-height: var(--annual-nav-height);
+    padding: 6px;
+    gap: 5px;
+}
+
+#views label {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+}
+#views label, .scenario-controls button {
+    border: none;
+    border-radius: 8px;
+    padding: 11px 18px;
+    color: var(--brand-blue);
+    font: inherit;
+    font-weight: 650;
+    cursor: pointer;
+}
+.annual-nav input {position: absolute; opacity: 0;}
+#views label:focus-within {outline: 2px solid var(--accent);}
+#views label:has(:checked), .scenario-controls button {
+    background: var(--brand-blue);
+    color: var(--surface);
+}
+#views label:hover, .scenario-controls button:hover {background: var(--accent); color: var(--surface);}
+.annual > section > h2 {margin-top: 26px; letter-spacing: -.025em; color: var(--brand-blue);}
+.annual > section > p, #scenario-results p, .scenario-controls p {
+    margin: 10px 0 16px;
+    color: var(--muted);
+    line-height: 1.48;
+    font-size: 15px;
+}
+.annual-cards, .risk-columns, .scenario-grid {
+    display: grid;
+    gap: 16px;
+    grid-template-columns: repeat(3, minmax(0,1fr));
+    margin-block: 16px;
+    font-variant-numeric: tabular-nums;
+}
+.annual-cards > div, .scenario-controls, .decision {padding: 18px;}
+.annual-cards dt {color: var(--muted); font-size: 14px;}
+.annual-cards dd {font: bold clamp(20px,2vw,32px) Georgia,serif; color: var(--brand-blue); margin-top: 6px; overflow-wrap: anywhere;}
+.risk-columns {grid-template-columns: 4fr 5fr; gap: 26px;}
+.scenario-grid {grid-template-columns: minmax(300px,1fr) minmax(0,2.4fr); align-items: start; gap: 24px;}
+.risk-columns section {min-width: 0;}
+.scenario-summary {
+    position: sticky;
+    inset-block-start: calc(var(--annual-nav-height) + 2 * var(--annual-nav-gap));
+    z-index: 3;
+    background: var(--background);
+    padding-block: 4px;
+}
+
+#scenario-feedback,
+.portfolio-panel #portfolio-feedback {
+    color: var(--crash-series);
+    margin-block-start: 6px;
+    font-size: 14px;
+}
+
+#scenario-feedback:empty,
+#portfolio-feedback:empty {
+    display: none;
+}
+.annual-table {overflow-x: auto;}
+.annual-table table {width: 100%; border-collapse: collapse; text-align: right; font-size: 14px;}
+.annual-table th, .annual-table td {padding: 11px 13px; white-space: nowrap;}
+.annual-table th {color: var(--brand-blue);}
+.annual-table tr > :first-child {text-align: left;}
+.annual-table td {border-top: 1px solid var(--border);}
+.annual-table meter {width: 100%; min-width: 60px;}
+.annual-table meter::-webkit-meter-optimum-value {background: var(--accent);}
+.scenario-controls summary {cursor: pointer; color: var(--brand-blue); font-weight: bold; padding-block: 15px;}
+.scenario-controls button {margin-top: 15px;}
+.scenario-field {display: grid; grid-template-columns: 1fr 100px; gap: 10px; align-items: center; margin-block: 12px; font-size: 14px;}
+.scenario-field input {min-width: 0; width: 100%; padding: 9px; border: 1px solid var(--border); border-radius: 6px; font: inherit; color: var(--ink);}
+#scenario-results .decision {border-left: 4px solid var(--accent); color: var(--brand-blue); font-weight: 600;}
+.scenario-error {
+    display: block;
+    margin-block-start: 4px;
+    color: var(--crash-series);
+    font-weight: 650;
+}
+
+.scenario-error:empty {
+    margin: 0;
+}
+
+.scenario-field:has(.scenario-error:not(:empty)) input {
+    border-color: var(--crash-series);
+}
+
+#pricing-view :is(input, summary, button) {
+    scroll-margin-block-start: 12rem;
+}
+@media (max-width: 1050px) {
+    .risk-columns, .scenario-grid {grid-template-columns: minmax(0,1fr);}
+}
+@media (max-width: 680px) {
+    .annual-cards {grid-template-columns: 1fr;}
+}
+@media (max-width: 550px) {
+    .annual-nav {grid-template-columns: repeat(3, minmax(0, 1fr));}
+    #views label {font-size: 13px; padding: 4px;}
+    .annual-cards {gap: 8px;}
+    .annual-cards > div {padding: 12px;}
+}
+.premium, .portfolio-panel, .impacts {
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    background: var(--surface);
+    padding: 20px;
+    margin-bottom: 16px;
+}
+.premium {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: baseline;
+    gap: 4px 16px;
+    margin: 0;
+    padding: 8px 12px;
+    text-align: center;
+    background: var(--brand-blue);
+    color: var(--surface);
+}
+.premium h3 {margin: 0; font-size: 15px;}
+.premium-value {font: bold clamp(24px, 3vw, 36px) Georgia, serif; overflow-wrap: anywhere;}
+.premium-interval {color: var(--header-copy); font-size: 13px;}
+#scenario-results .annual-table tr:last-child {color: var(--brand-blue); font-weight: bold;}
+.portfolio-panel summary {font-weight: bold; color: var(--brand-blue); cursor: pointer;}
+.portfolio-panel p {color: var(--muted); line-height: 1.5; margin: 14px 0;}
+.portfolio-panel h3 {margin-bottom: 0;}
+.portfolio-panel, .scenario-grid > div {min-width: 0;}
+.impact-row {
+    display: grid;
+    grid-template-columns: minmax(105px, 1fr) auto minmax(80px, 3fr) auto;
+    font-size: 14px;
+    gap: 12px;
+    align-items: center;
+    min-height: 34px;
+}
+.impact-row span {overflow-wrap: anywhere;}
+.impact-axis {position: relative; height: 100%; background: linear-gradient(to right, transparent calc(50% - 1px), var(--border) 50%, transparent calc(50% + 1px));}
+.impact-axis div {position: absolute; top: 24%; height: 52%; background: var(--accent);}
+.impact-axis div:first-child {right: 50%; border-radius: 4px 0 0 4px;}
+.impact-axis div:last-child {left: 50%; background: var(--crash-series); border-radius: 0 4px 4px 0;}
+@media (max-width: 560px) {
+    .impact-row {grid-template-columns: auto 1fr auto; gap: 6px; margin-bottom: 12px;}
+    .impact-row span:first-child {grid-column: 1 / -1; font-weight: 600;}
+    .impact-axis {height: 26px;}
+    #scenario-results .annual-table td {white-space: normal; overflow-wrap: anywhere;}
+}
+@media (max-height: 360px) {
+    .scenario-summary {position: static;}
+}

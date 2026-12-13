@@ -54,7 +54,7 @@ def _filtered_scope(
     months: list[str] | None,
     hours: Sequence[int],
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
-    month_values = months or calendar["month"].to_list()
+    month_values = calendar["month"].to_list() if months is None else months
     selected = calendar.filter(pl.col("month").is_in(month_values))
     return _filter_time(trips, selected, hours), selected
 
@@ -79,7 +79,7 @@ def _overview_view(
     summary = (
         f"{days:,} calendar days in the selected months"
         if days
-        else "No covered months match these filters."
+        else "No months selected."
     )
     return (
         hour_figure(trips, days, hours, crashes),
@@ -109,20 +109,37 @@ def _unmapped_description(trips: pl.DataFrame) -> str:
     return description
 
 
-def _dropdown(
-    label: str, control_id: str, options: list[dict], placeholder: str
-) -> html.Div:
+def _month_control(calendar: pl.DataFrame) -> html.Div:
+    options = calendar.select(
+        pl.col("month_label").alias("label"), pl.col("month").alias("value")
+    ).to_dicts()
     return html.Div(
         [
-            html.Label(label, htmlFor=control_id, className="control-label"),
+            html.Div(
+                [
+                    html.Label(
+                        "Months", htmlFor="month-filter", className="control-label"
+                    ),
+                    html.Button(
+                        "Reset to all months",
+                        id="reset-months",
+                        className="reset-months",
+                        n_clicks=0,
+                        type="button",
+                    ),
+                ],
+                className="month-control-heading",
+            ),
             dcc.Dropdown(
-                id=control_id,
+                id="month-filter",
                 options=options,
-                value=[],
+                value=calendar["month"].to_list(),
                 multi=True,
                 clearable=True,
                 searchable=True,
-                placeholder=placeholder,
+                closeOnSelect=False,
+                placeholder="No months selected",
+                labels={"selected_count": "{num_selected} months selected"},
             ),
         ],
         className="filter-control",
@@ -132,14 +149,7 @@ def _dropdown(
 def _filters(calendar: pl.DataFrame, hour_selection: str) -> html.Section:
     return html.Section(
         [
-            _dropdown(
-                "Months",
-                "month-filter",
-                calendar.select(
-                    pl.col("month_label").alias("label"), pl.col("month").alias("value")
-                ).to_dicts(),
-                "All months",
-            ),
+            _month_control(calendar),
             html.Div(
                 [
                     html.Label(
@@ -277,7 +287,7 @@ def _layout(
     initial_map: tuple,
     initial_overview: tuple,
 ) -> html.Main:
-    hourly, monthly, total, summary, hour_selection = initial_overview
+    explorer = _explorer(calendar, initial_map, initial_overview)
     return html.Main(
         [
             html.Header(
@@ -296,48 +306,53 @@ def _layout(
                 ],
                 className="page-header",
             ),
+            explorer,
+        ]
+    )
+
+
+def _explorer(calendar, initial_map, initial_overview):
+    hourly, monthly, total, summary, hour_selection = initial_overview
+    return html.Div(
+        [
+            _filters(calendar, hour_selection),
             html.Div(
                 [
-                    _filters(calendar, hour_selection),
-                    html.Div(
+                    html.Dl(
                         [
-                            html.Dl(
-                                [
-                                    _metric("Total trips", "total-trips", total),
-                                ],
-                                className="metrics",
-                            ),
-                            html.P(summary, id="selection-summary", role="status"),
+                            _metric("Total trips", "total-trips", total),
                         ],
-                        className="overview",
+                        className="metrics",
                     ),
+                    html.P(summary, id="selection-summary", role="status"),
+                ],
+                className="overview",
+            ),
+            html.Div(
+                [
+                    _map_panel(*initial_map),
                     html.Div(
                         [
-                            _map_panel(*initial_map),
-                            html.Div(
-                                [
-                                    _chart_panel(
-                                        "Trips and crashes by local hour",
-                                        "Trip start time and reported crash time.",
-                                        "hour-profile",
-                                        hourly,
-                                    ),
-                                    _chart_panel(
-                                        "Trips and crashes by month",
-                                        "Trip starts and reported crashes in the selected hours.",
-                                        "month-profile",
-                                        monthly,
-                                    ),
-                                ],
-                                className="temporal-panels",
+                            _chart_panel(
+                                "Trips and crashes by local hour",
+                                "Trip start time and reported crash time.",
+                                "hour-profile",
+                                hourly,
+                            ),
+                            _chart_panel(
+                                "Trips and crashes by month",
+                                "Trip starts and reported crashes in the selected hours.",
+                                "month-profile",
+                                monthly,
                             ),
                         ],
-                        className="analysis-grid",
+                        className="temporal-panels",
                     ),
                 ],
-                className="page-width page-body",
+                className="analysis-grid",
             ),
-        ]
+        ],
+        className="page-width page-body",
     )
 
 
@@ -417,7 +432,7 @@ def _register_map(app, data, calendar, limits, crashes):
         )
 
 
-def create_app(data: pl.DataFrame, collisions: pl.DataFrame) -> Dash:
+def create_app(data: pl.DataFrame, collisions: pl.DataFrame, report_path: Path | None = None) -> Dash:
     """Create the dashboard from the trip aggregates and NYPD collisions."""
     calendar = _calendar(data)
     limits = color_limits(data, calendar)
@@ -431,7 +446,7 @@ def create_app(data: pl.DataFrame, collisions: pl.DataFrame) -> Dash:
     app.index_string = app.index_string.replace(
         "{%css%}", "{%css%}\n" + palette_style(), 1
     )
-    app.layout = _layout(
+    panels = (
         calendar,
         _map_view(
             data,
@@ -449,5 +464,20 @@ def create_app(data: pl.DataFrame, collisions: pl.DataFrame) -> Dash:
         filtered = _filter_time(crashes, selected, hours)
         return _overview_view(trips, selected, hours, filtered)
 
+    @app.callback(
+        Output("month-filter", "value"),
+        Input("reset-months", "n_clicks"),
+        prevent_initial_call=True,
+    )
+    def reset_months(_):
+        return calendar["month"].to_list()
+
+    if report_path is not None:
+        from .evidence import load_reports
+        from .insurance import integrate
+        reports = load_reports(report_path, calendar["month"].to_list())
+        integrate(app, data, crashes, reports, _explorer(*panels))
+    else:
+        app.layout = _layout(*panels)
     _register_map(app, data, calendar, limits, crashes)
     return app

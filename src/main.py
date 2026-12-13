@@ -44,6 +44,7 @@ def _build_parser() -> argparse.ArgumentParser:
         default=Path("data/crashes.parquet"),
         help="NYPD collision Parquet file covering the dashboard months (default: %(default)s)",
     )
+    serve.add_argument("--reports", type=Path, help="Monthly operating reports Parquet file")
     serve.add_argument(
         "--host", default="127.0.0.1", help="listen address (default: %(default)s)"
     )
@@ -51,6 +52,17 @@ def _build_parser() -> argparse.ArgumentParser:
         "--port", type=int, default=8050, help="listen port (default: %(default)s)"
     )
     return parser
+
+
+def _dashboard(args):
+    from .app.crash_overlay import load_crashes, load_insurance_crashes
+    from .app.dashboard import create_app
+
+    trips = load_dashboard_data(args.data)
+    path = args.reports or args.data.parent / "operating_reports/monthly_operating_metrics.parquet"
+    if args.reports or path.exists():
+        return create_app(trips, load_insurance_crashes(args.crashes), path)
+    return create_app(trips, load_crashes(args.crashes))
 
 
 def main(argv: Sequence[str] | None = None) -> None:
@@ -65,12 +77,7 @@ def main(argv: Sequence[str] | None = None) -> None:
             print(f"Prepared dashboard data at {output}")
             return
 
-        from .app.crash_overlay import load_crashes
-        from .app.dashboard import create_app
-
-        trips = load_dashboard_data(args.data)
-        crashes = load_crashes(args.crashes)
-        app = create_app(trips, crashes)
+        app = _dashboard(args)
         app.run(host=args.host, port=args.port, debug=False)
     except (OSError, RuntimeError, ValueError, PolarsError) as error:
         parser.exit(1, f"Dashboard {args.command} failed: {error}\n")

@@ -158,8 +158,22 @@ def test_half_open_start_time_filter_counts_trips_in_all_views(app):
     assert monthly["y"] == [25]
 
 
-def test_empty_month_selection_combines_start_months(app):
-    full = redraw(app, [], [0, 24])
+def test_reset_month_selection_combines_start_months(app):
+    with app.server.test_client() as client:
+        response = client.post(
+            "/_dash-update-component",
+            json={
+                "output": "month-filter.value",
+                "outputs": {"id": "month-filter", "property": "value"},
+                "inputs": [{"id": "reset-months", "property": "n_clicks", "value": 1}],
+                "state": [],
+                "changedPropIds": ["reset-months.n_clicks"],
+            },
+        )
+    assert response.status_code == 200
+    selection = response.get_json()["response"]["month-filter"]["value"]
+    assert selection == [JAN, FEB]
+    full = redraw(app, selection, [0, 24])
     february = redraw(app, [FEB], [0, 24])
 
     assert (
@@ -177,6 +191,7 @@ def test_empty_month_selection_combines_start_months(app):
 @pytest.mark.parametrize(
     ("months", "hours", "annotation"),
     [
+        ([], [0, 24], "No months match these filters."),
         (["2023-12"], [0, 24], "No months match these filters."),
         ([JAN], [18, 18], "The selected time range is empty."),
     ],
@@ -372,7 +387,7 @@ def test_crash_charts_share_trip_filters_and_count_collisions_once(trips, collis
         )
     assert hour["data"][1]["x"] == [18]
     assert month["data"][1]["x"] == ["Jan 2024"]
-    annual = redraw_overview(app, [], [18, 19])
+    annual = redraw_overview(app, [JAN, FEB], [18, 19])
     assert annual["month-profile"]["figure"]["data"][1]["y"] == [4, 1]
 
 
