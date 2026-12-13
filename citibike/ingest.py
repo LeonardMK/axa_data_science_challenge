@@ -17,13 +17,6 @@ from .period import DEFAULT_END_MONTH, months_ending
 
 def validate_trip_months(database: Path, months: tuple[str, ...]) -> None:
     with closing(sqlite3.connect(database)) as connection:
-        earliest = connection.execute("SELECT min(started_at) FROM trips").fetchone()[0]
-        latest = connection.execute("SELECT max(started_at) FROM trips").fetchone()[0]
-        if earliest[:7] < months[0] or latest[:7] > months[-1]:
-            raise ValueError(
-                f"Trip starts span {earliest} to {latest}, outside {months[0]} to {months[-1]}."
-            )
-
         for month in months:
             first_trip = connection.execute(
                 "SELECT min(started_at) FROM trips WHERE started_at >= ?", (month,)

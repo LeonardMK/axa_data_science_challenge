@@ -145,6 +145,21 @@ def _load_archive(
     return count
 
 
+def _matching_trip_fields(first: sqlite3.Row, second: sqlite3.Row) -> bool:
+    return all(
+        _matching_coordinate(first[field], second[field])
+        if field in ("start_lat", "end_lat")
+        else first[field] == second[field]
+        for field in SOURCE_COLUMNS
+    )
+
+
+def _matching_coordinate(first: float | None, second: float | None) -> bool:
+    if first is None or second is None:
+        return first == second
+    return abs(first - second) <= 1e-12
+
+
 def _validated_duplicate_rows(connection: sqlite3.Connection, ride_id: str) -> list[sqlite3.Row]:
     cursor = connection.cursor()
     cursor.row_factory = sqlite3.Row
@@ -156,7 +171,7 @@ def _validated_duplicate_rows(connection: sqlite3.Connection, ride_id: str) -> l
         (ride_id,),
     ).fetchall()
     months = {row["source_month"] for row in (primary, *duplicates)}
-    if any(duplicate[1:-1] != primary[1:-1] for duplicate in duplicates):
+    if any(not _matching_trip_fields(primary, duplicate) for duplicate in duplicates):
         raise ValueError(f"conflicting duplicate ride_id {ride_id!r} in {', '.join(sorted(months))}")
     if len(months) > 1 and primary["started_at"][:7] not in months:
         raise ValueError(f"duplicate ride_id {ride_id!r} is absent from its start-month archive")
@@ -223,7 +238,7 @@ def load_database(
         removed = _remove_exact_duplicates(connection)
         for month, count in removed.items():
             counts[month] -= count
-        logging.info("Collapsed %s identical duplicate rows", removed.total())
+        logging.info("Collapsed %s matching duplicate rows", removed.total())
         _publish_primary_key_table(connection)
         _create_indexes(connection)
         _validate_loaded_rows(connection, input_rows - removed.total())

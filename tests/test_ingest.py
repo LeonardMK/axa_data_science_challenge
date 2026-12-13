@@ -79,13 +79,13 @@ class ImportTest(TestCase):
         self.assertEqual(previous.read_bytes(), contents)
         self.assertEqual(list(self.data.glob(".trips-build-*")), [])
 
-    def test_exact_duplicate_prefers_the_start_month_archive(self):
+    def test_rounding_difference_prefers_the_start_month_archive(self):
         for month in self.months:
             self.write_archive(month, [month])
         with ZipFile(self.cache / "202512-citibike-tripdata.zip") as source:
             first_ride = source.read("trips_1.csv")
         with ZipFile(self.cache / "202601-citibike-tripdata.zip", "a") as next_month:
-            next_month.writestr("overlap.csv", first_ride)
+            next_month.writestr("overlap.csv", first_ride.replace(b"40.7", b"40.70000000000001"))
 
         database = run_import(DEFAULT_END_MONTH, self.data)
 
@@ -134,15 +134,20 @@ class ImportTest(TestCase):
         network.assert_not_called()
         self.assertFalse((self.data / "trips.sqlite").exists())
 
-    def test_out_of_window_trip_month_stops_publication(self):
-        for month in self.months[1:]:
+    def test_retains_trips_started_before_the_analysis_window(self):
+        for month in self.months:
             self.write_archive(month, [month])
-        self.write_archive(self.months[0], [self.months[0]], trip_month="2020-01")
-
-        with self.assertRaisesRegex(ValueError, "outside 2025-12 to 2026-11"):
-            run_import(DEFAULT_END_MONTH, self.data)
-
-        self.assertFalse((self.data / "trips.sqlite").exists())
+        self.write_archive("2025-11", ["boundary"])
+        with ZipFile(self.cache / "202511-citibike-tripdata.zip") as source:
+            boundary = source.read("trips_1.csv")
+        with ZipFile(self.cache / "202512-citibike-tripdata.zip", "a") as archive:
+            archive.writestr("boundary.csv", boundary)
+        database = run_import(DEFAULT_END_MONTH, self.data)
+        with closing(sqlite3.connect(database)) as connection:
+            start = connection.execute(
+                "SELECT started_at FROM trips WHERE ride_id = 'boundary'"
+            ).fetchone()
+            self.assertTrue(start[0].startswith("2025-11"))
 
     def test_no_trips_started_in_requested_calendar_month_stops_publication(self):
         for month in self.months[1:]:
