@@ -1,12 +1,10 @@
-"""Stream Citi Bike trip archives into a SQLite fact table."""
+"""Validate Citi Bike trip archives and write a Parquet fact table."""
 
 import csv
 import logging
 import math
-import sqlite3
 from collections import Counter
 from collections.abc import Iterable
-from contextlib import closing
 from datetime import datetime
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -36,34 +34,10 @@ SOURCE_COLUMNS = (
 )
 REQUIRED_COLUMNS = (0, 1, 2, 3, 12)
 COORDINATE_LIMITS = (90, 180, 90, 180)
-TripValues = tuple[str | float | None, ...]
-
-CREATE_TRIPS = """
-    CREATE TABLE trips (
-        ride_id TEXT NOT NULL,
-        rideable_type TEXT NOT NULL,
-        started_at TEXT NOT NULL,
-        ended_at TEXT NOT NULL,
-        start_station_name TEXT,
-        start_station_id TEXT,
-        end_station_name TEXT,
-        end_station_id TEXT,
-        start_lat REAL,
-        start_lng REAL,
-        end_lat REAL,
-        end_lng REAL,
-        member_casual TEXT NOT NULL,
-        source_month TEXT NOT NULL
-    )
-"""
-INSERT_TRIP = """
-    INSERT INTO trips (
-        ride_id, rideable_type, started_at, ended_at,
-        start_station_name, start_station_id, end_station_name, end_station_id,
-        start_lat, start_lng, end_lat, end_lng, member_casual, source_month
-    )
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-"""
+TRIP_SCHEMA = pl.Schema({
+    column: pl.Float64 if column in SOURCE_COLUMNS[8:12] else pl.String
+    for column in (*SOURCE_COLUMNS, "source_month")
+})
 
 
 def _validate_required_fields(row: list[str]) -> None:
@@ -232,7 +206,7 @@ def _clean_partition(folder: Path, counts: dict[str, int], result: Path) -> int:
     for month, count in removed.items():
         counts[month] -= count
     cleaned = frame.unique(subset=["ride_id"], keep="first", maintain_order=True)
-    cleaned.select(*SOURCE_COLUMNS, "source_month").write_parquet(result)
+    cleaned.select(TRIP_SCHEMA.names()).write_parquet(result, compression="zstd")
     return sum(removed.values())
 
 
@@ -248,36 +222,20 @@ def _clean_partitions(folder: Path, counts: dict[str, int]) -> list[Path]:
     return output
 
 
-def _write_sqlite(database: Path, paths: list[Path], counts: dict[str, int]) -> None:
-    with closing(sqlite3.connect(database)) as connection, connection:
-        connection.execute("BEGIN")
-        connection.execute(CREATE_TRIPS.replace("ride_id TEXT NOT NULL", "ride_id TEXT NOT NULL PRIMARY KEY"))
-        for index, path in enumerate(paths):
-            logging.info("Loading sorted partition %s of %s into SQLite", index + 1, len(paths))
-            frame = pl.read_parquet(path)
-            connection.executemany(INSERT_TRIP, frame.iter_rows())
-        logging.info("Creating dashboard indexes")
-        connection.execute("CREATE INDEX trips_started_at ON trips (started_at)")
-        connection.execute("""
-            CREATE INDEX trips_start_station_started_at
-            ON trips (start_station_id, started_at)
-            WHERE start_station_id IS NOT NULL
-        """)
-        logging.info("Verifying SQLite row count and integrity")
-        actual = connection.execute("SELECT count(*) FROM trips").fetchone()[0]
-        if actual != sum(counts.values()):
-            raise ValueError(f"Expected {sum(counts.values())} trips after deduplication, found {actual}")
-        if connection.execute("PRAGMA integrity_check").fetchall() != [("ok",)]:
-            raise ValueError("SQLite integrity check failed")
-
-
-def load_database(database: Path, archives: Iterable["DownloadedArchive"]) -> dict[str, int]:
-    """Validate and deduplicate trips with Polars before loading SQLite."""
-    with TemporaryDirectory(prefix="polars-", dir=database.parent) as temp:
+def write_trips_parquet(output: Path, archives: Iterable["DownloadedArchive"]) -> dict[str, int]:
+    with TemporaryDirectory(prefix="polars-", dir=output.parent) as temp:
         folder = Path(temp) / "partitions"
         folder.mkdir()
         counts = _partition_archives(archives, folder)
         logging.info("Validated %s input trips", sum(counts.values()))
         cleaned = _clean_partitions(folder, counts)
-        _write_sqlite(database, cleaned, counts)
+        logging.info("Writing %s trips to one Parquet file", sum(counts.values()))
+        pl.scan_parquet(cleaned, glob=False).sink_parquet(
+            output,
+            compression="zstd",
+            statistics=True,
+            row_group_size=250_000,
+            maintain_order=True,
+            engine="streaming",
+        )
     return counts
