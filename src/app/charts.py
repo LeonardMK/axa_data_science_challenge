@@ -96,7 +96,7 @@ def _crash_axis(figure: go.Figure) -> None:
 
 
 def hour_figure(
-    trips: pl.DataFrame, days: int, hours: Sequence[int], crashes: pl.DataFrame | None
+    trips: pl.DataFrame, days: int, hours: Sequence[int], crashes: pl.DataFrame
 ) -> go.Figure:
     figure = _chart(go.Figure())
     if days and hours[0] < hours[1]:
@@ -115,15 +115,14 @@ def hour_figure(
                 hovertemplate="<b>%{x:02d}:00</b><br>%{y:,} trips<extra></extra>",
             )
         )
-        if crashes is not None:
-            _add_crash_profile(figure, crashes, hour_range, "hour")
-            _crash_axis(figure)
+        _add_crash_profile(figure, crashes, hour_range, "hour")
+        _crash_axis(figure)
     figure.update_xaxes(
         range=[hours[0] - 0.5, max(hours[0], hours[1] - 1) + 0.5],
         tick0=hours[0],
         dtick=1 if hours[1] - hours[0] <= 6 else 3,
         tickformat="02d",
-        title="Local hour" if crashes is not None else "Local start hour",
+        title="Local hour",
     )
     figure.update_layout(margin={"b": 50})
     _time_annotation(figure, days, hours)
@@ -135,7 +134,7 @@ def month_figure(
     calendar: pl.DataFrame,
     days: int,
     hours: Sequence[int],
-    crashes: pl.DataFrame | None,
+    crashes: pl.DataFrame,
 ) -> go.Figure:
     counts = _time_counts(trips, calendar, "month", "trip_count")
     figure = _chart(
@@ -151,7 +150,7 @@ def month_figure(
             ]
         )
     )
-    if crashes is not None and days and hours[0] < hours[1]:
+    if days and hours[0] < hours[1]:
         _add_crash_profile(figure, crashes, calendar, "month")
         _crash_axis(figure)
     figure.update_xaxes(type="category", tickangle=-35, automargin=True)

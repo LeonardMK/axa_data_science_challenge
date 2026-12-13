@@ -78,7 +78,7 @@ def _overview_view(
     trips: pl.DataFrame,
     selected: pl.DataFrame,
     hours: Sequence[int],
-    crashes: pl.DataFrame | None,
+    crashes: pl.DataFrame,
 ) -> tuple:
     total = trips["trip_count"].sum()
     days = selected["days"].sum()
@@ -135,9 +135,7 @@ def _dropdown(
     )
 
 
-def _filters(
-    calendar: pl.DataFrame, hour_selection: str, has_crashes: bool
-) -> html.Section:
+def _filters(calendar: pl.DataFrame, hour_selection: str) -> html.Section:
     return html.Section(
         [
             _dropdown(
@@ -151,7 +149,7 @@ def _filters(
             html.Div(
                 [
                     html.Label(
-                        "Local time" if has_crashes else "Start time",
+                        "Local time",
                         htmlFor="hour-filter",
                         className="control-label",
                     ),
@@ -261,16 +259,14 @@ def _crash_layer_control() -> dcc.Checklist:
 
 
 def _map_panel(
-    figure: go.Figure, description: str, legend: list, crashes: pl.DataFrame | None
+    figure: go.Figure, description: str, legend: list, crashes: pl.DataFrame
 ) -> html.Section:
     return html.Section(
         [
             html.Div(
                 [
                     html.H2(
-                        "Trips and crashes by location"
-                        if crashes is not None
-                        else "Trips by start location",
+                        "Trips and crashes by location",
                         id="map-heading",
                     ),
                     html.Div(
@@ -294,19 +290,13 @@ def _map_panel(
                         ],
                         className="filter-control map-metric-control",
                     ),
-                    *([_crash_layer_control()] if crashes is not None else []),
+                    _crash_layer_control(),
                     html.P(
                         "Each trip appears in the cell where it started. "
                         "NYC map bounds are fixed at every zoom level."
                     ),
-                    *(
-                        [
-                            html.P(
-                                "Circle size shows crash count. Zoom in to distinguish nearby cells and select one for crash details."
-                            )
-                        ]
-                        if crashes is not None
-                        else []
+                    html.P(
+                        "Circle size shows crash count. Zoom in to distinguish nearby cells and select one for crash details."
                     ),
                     html.P(description, id="map-description", role="status"),
                 ],
@@ -320,7 +310,7 @@ def _map_panel(
                 **{"aria-label": "Map legend"},
             ),
             _graph("trip-map", figure, "map-graph", scroll_zoom=True),
-            *([_crash_details(crashes)] if crashes is not None else []),
+            _crash_details(crashes),
         ],
         className="panel map-panel",
         **{"aria-labelledby": "map-heading"},
@@ -348,10 +338,9 @@ def _layout(
     calendar: pl.DataFrame,
     initial_map: tuple,
     initial_overview: tuple,
-    crashes: pl.DataFrame | None,
+    crashes: pl.DataFrame,
 ) -> html.Main:
     hourly, monthly, total, summary, hour_selection = initial_overview
-    has_crashes = crashes is not None
     return html.Main(
         [
             html.Header(
@@ -372,7 +361,7 @@ def _layout(
             ),
             html.Div(
                 [
-                    _filters(calendar, hour_selection, has_crashes),
+                    _filters(calendar, hour_selection),
                     html.Div(
                         [
                             html.Dl(
@@ -391,22 +380,14 @@ def _layout(
                             html.Div(
                                 [
                                     _chart_panel(
-                                        "Trips and crashes by local hour"
-                                        if has_crashes
-                                        else "Trips by start hour",
-                                        "Trip start time and reported crash time."
-                                        if has_crashes
-                                        else "Total trips in the selected months.",
+                                        "Trips and crashes by local hour",
+                                        "Trip start time and reported crash time.",
                                         "hour-profile",
                                         hourly,
                                     ),
                                     _chart_panel(
-                                        "Trips and crashes by month"
-                                        if has_crashes
-                                        else "Trips by start month",
-                                        "Trip starts and reported crashes in the selected hours."
-                                        if has_crashes
-                                        else "Total trips in the selected hours.",
+                                        "Trips and crashes by month",
+                                        "Trip starts and reported crashes in the selected hours.",
                                         "month-profile",
                                         monthly,
                                     ),
@@ -473,22 +454,19 @@ def _map_view(
     days: int,
     limits: dict[str, float],
     metric: str,
-    crashes: pl.DataFrame | None,
+    crashes: pl.DataFrame,
     *,
     show_crashes: bool,
     selected_cell: list[float] | None,
 ) -> tuple:
     description = _unmapped_description(trips)
-    cells = None
-    if crashes is not None:
-        unmapped = crashes.filter(pl.col("coordinate_status") != "mapped").height
-        description += f" Crashes omitted from the map for invalid or missing coordinates: {unmapped:,}."
-        if show_crashes:
-            cells = crash_cells(crashes)
+    unmapped = crashes.filter(pl.col("coordinate_status") != "mapped").height
+    description += f" Crashes omitted from the map for invalid or missing coordinates: {unmapped:,}."
+    cells = crash_cells(crashes) if show_crashes else None
     figure = map_figure(
         trips, days, limits, metric, crashes=cells, selected_cell=selected_cell
     )
-    legend = _map_legend(figure, crashes is not None and show_crashes)
+    legend = _map_legend(figure, show_crashes)
     figure.data[0].showscale = False
     return figure, description, legend
 
@@ -534,16 +512,17 @@ def _register_crash_details(
 
 
 def _register_map(app, data, calendar, limits, crashes):
-    inputs = [*MAP_OUTPUTS, *FILTER_INPUTS, Input("map-metric", "value")]
-    if crashes is not None:
-        inputs.extend(
-            (Input("show-crashes", "value"), Input("selected-crash-cell", "data"))
-        )
-
-    @app.callback(*inputs, prevent_initial_call=True)
-    def redraw_map(months, hours, metric, layers=None, cell=None):
+    @app.callback(
+        *MAP_OUTPUTS,
+        *FILTER_INPUTS,
+        Input("map-metric", "value"),
+        Input("show-crashes", "value"),
+        Input("selected-crash-cell", "data"),
+        prevent_initial_call=True,
+    )
+    def redraw_map(months, hours, metric, layers, cell):
         trips, selected = _filtered_scope(data, calendar, months, hours)
-        filtered = None if crashes is None else _filter_time(crashes, selected, hours)
+        filtered = _filter_time(crashes, selected, hours)
         return _map_view(
             trips,
             selected["days"].sum(),
@@ -555,15 +534,11 @@ def _register_map(app, data, calendar, limits, crashes):
         )
 
 
-def create_app(data: pl.DataFrame, collisions: pl.DataFrame | None = None) -> Dash:
-    """Create the dashboard from the trip aggregates and optional NYPD collisions."""
+def create_app(data: pl.DataFrame, collisions: pl.DataFrame) -> Dash:
+    """Create the dashboard from the trip aggregates and NYPD collisions."""
     calendar = _calendar(data)
     limits = color_limits(data, calendar)
-    crashes = (
-        None
-        if collisions is None
-        else prepare_crashes(collisions, calendar["month"].to_list())
-    )
+    crashes = prepare_crashes(collisions, calendar["month"].to_list())
     app = Dash(
         __name__,
         title=f"{APP_NAME} | Citi Bike trip explorer",
@@ -588,10 +563,9 @@ def create_app(data: pl.DataFrame, collisions: pl.DataFrame | None = None) -> Da
     @app.callback(*OVERVIEW_OUTPUTS, *FILTER_INPUTS, prevent_initial_call=True)
     def redraw_overview(months: list[str] | None, hours: Sequence[int]) -> tuple:
         trips, selected = _filtered_scope(data, calendar, months, hours)
-        filtered = None if crashes is None else _filter_time(crashes, selected, hours)
+        filtered = _filter_time(crashes, selected, hours)
         return _overview_view(trips, selected, hours, filtered)
 
     _register_map(app, data, calendar, limits, crashes)
-    if crashes is not None:
-        _register_crash_details(app, crashes, calendar)
+    _register_crash_details(app, crashes, calendar)
     return app
