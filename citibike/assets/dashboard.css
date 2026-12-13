@@ -286,3 +286,62 @@ dd {
 .crash-details button {
   justify-self: start;
 }
+
+.map-legend {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 20px;
+    align-items: center;
+    padding: 0 17px 10px;
+    color: var(--ink);
+    font-size: 12px;
+}
+
+.map-legend-scale {
+    flex: 1 1 250px;
+    max-width: 340px;
+    min-width: 0;
+}
+
+.map-legend-label {
+    display: block;
+    margin-bottom: 5px;
+    font-weight: 650;
+}
+
+.map-legend-ramp {
+    height: 8px;
+    border-radius: 2px;
+}
+
+.map-legend-ticks {
+    position: relative;
+    min-height: 1.5em;
+    font-variant-numeric: tabular-nums;
+}
+
+.map-legend-ticks span {
+    position: absolute;
+    transform: translateX(-50%);
+    white-space: nowrap;
+}
+
+.map-legend-ticks span:first-child {
+    transform: none;
+}
+
+.map-legend-ticks span:last-child {
+    transform: translateX(-100%);
+}
+
+.map-legend-crashes {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+}
+
+.map-legend-dot {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+}

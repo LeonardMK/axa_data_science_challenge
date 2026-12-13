@@ -68,7 +68,11 @@ def post_callback(app, outputs, inputs, changed):
 def redraw_map(app, months, hours, metric):
     return post_callback(
         app,
-        {"trip-map": "figure", "map-description": "children"},
+        {
+            "trip-map": "figure",
+            "map-description": "children",
+            "map-legend": "children",
+        },
         {"month-filter": months, "hour-filter": hours, "map-metric": metric},
         "map-metric",
     )
@@ -357,7 +361,11 @@ def test_crash_charts_share_trip_filters_and_count_collisions_once(trips, collis
 
 def test_crash_layer_toggles_and_maps_cells_without_trip_starts(trips, collisions):
     app = create_app(trips, collisions)
-    outputs = {"trip-map": "figure", "map-description": "children"}
+    outputs = {
+        "trip-map": "figure",
+        "map-description": "children",
+        "map-legend": "children",
+    }
     inputs = {
         "month-filter": [JAN],
         "hour-filter": [18, 19],
@@ -373,6 +381,11 @@ def test_crash_layer_toggles_and_maps_cells_without_trip_starts(trips, collision
     assert crashes["lon"] == [CELL_A[1], -73.9925]
     assert crashes["customdata"] == [[1, 2, 0], [1, 0, 1]]
     assert hidden["trip-map"]["figure"]["data"] == [trip_trace]
+    shown_legend = shown["map-legend"]["children"]
+    hidden_legend = hidden["map-legend"]["children"]
+    assert shown_legend[1]["props"]["children"][1] == "Cyclist-involved crashes"
+    assert hidden_legend == shown_legend[:1]
+    assert trip_trace["showscale"] is False
     selected = post_callback(
         app,
         outputs,
@@ -484,3 +497,13 @@ def test_crash_parquet_is_checked_by_dashboard_cli(tmp_path, trips, collisions, 
                 main(args)
             assert error.value.code == 1
             create.assert_not_called()
+
+
+def test_map_legend_tracks_metric_and_stays_visible_when_no_trips_match(app):
+    result = redraw_map(app, [JAN], [18, 18], "trip_share")
+    (legend,) = result["map-legend"]["children"]
+    label, ramp, ticks = legend["props"]["children"]
+    assert label["props"]["children"] == "Share of mapped trips"
+    assert ramp["props"]["style"]["background"].startswith("linear-gradient(to right")
+    assert ticks["props"]["children"][0]["props"]["children"] == "0%"
+    assert ticks["props"]["children"][-1]["props"]["children"].startswith("≥")
