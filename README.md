@@ -34,3 +34,18 @@ uv sync --locked
 .venv/bin/pre-commit install
 .venv/bin/pre-commit run --all-files
 ```
+
+## Import NYPD collision data
+
+Download the NYC Open Data snapshot for the same twelve-month window as the Citi Bike trips, then build the Parquet file offline. Reuse an existing snapshot by running only the import command.
+
+```bash
+.venv/bin/python -m crashes.download --data-dir data
+.venv/bin/python -m crashes.ingest --data-dir data
+```
+
+Both commands default to December 2025 through November 2026. To use another window, pass the same `--end-month YYYY-MM` to the Citi Bike and collision commands. The download requests all collision types in the selected window and stores the CSV and its manifest under `data/crashes/`. The manifest records the source URL, retrieval time, end month, byte count, SHA-256 digest, and row count.
+
+The offline import verifies the manifest, the 29 source fields, unique collision IDs, required values, and monthly coverage. `crash_date` is a date, coordinates are floating point, injury and fatality counts are integers, and the remaining fields are text. The date, time, collision ID, and eight injury and fatality counts are required. The other 18 fields retain their source nulls. The importer reads the staged Parquet back and checks the schema and data before atomically replacing `data/crashes.parquet`.
+
+Read `data/trips.parquet` and `data/crashes.parquet` together with Polars. For a comparison by ride start and collision date, apply the same analysis window to both files. The trip file can contain rides starting before the window, and the datasets have no shared event identifier.
