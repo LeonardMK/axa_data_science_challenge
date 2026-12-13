@@ -1,7 +1,3 @@
-[build-system]
-requires = ["uv_build>=0.9.30,<0.10.0"]
-build-backend = "uv_build"
-
 [project]
 name = "axa-data-science-challenge"
 version = "0.1.0"
@@ -20,6 +16,9 @@ dev = [
     "ruff==0.15.6",
 ]
 
+[tool.uv]
+package = false
+
 [tool.ruff]
 target-version = "py313"
 extend-exclude = ["data"]
@@ -31,5 +30,5 @@ extend-select = ["I"]
 testpaths = ["tests"]
 
 [tool.coverage.run]
-source = ["src", "scripts"]
+source = ["src", "scripts", "main"]
 data_file = ".pytest_cache/crap.coverage"

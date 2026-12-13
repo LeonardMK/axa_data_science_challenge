@@ -5,7 +5,7 @@ import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
 
-from axa_data_science_challenge.operating_reports import (
+from src.operating_reports import (
     REPORT_SCHEMA,
     export_operating_reports,
 )

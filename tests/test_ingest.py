@@ -9,14 +9,14 @@ from zipfile import ZipFile
 
 import polars as pl
 
-from axa_data_science_challenge.periods import DEFAULT_END_MONTH, months_ending
-from axa_data_science_challenge.trips.download import download_archive
-from axa_data_science_challenge.trips.ingest import (
+from src.periods import DEFAULT_END_MONTH, months_ending
+from src.trips.download import download_archive
+from src.trips.ingest import (
     run_import,
     validate_ride_ids,
     verify_parquet,
 )
-from axa_data_science_challenge.trips.schema import SOURCE_COLUMNS, TRIP_SCHEMA
+from src.trips.schema import SOURCE_COLUMNS, TRIP_SCHEMA
 
 
 class ImportTest(TestCase):
@@ -53,7 +53,7 @@ class ImportTest(TestCase):
         for month in self.months:
             self.write_archive(month, [f"{month}-first", f"{month}-second"])
 
-        with patch("axa_data_science_challenge.trips.download.urlopen") as network:
+        with patch("src.trips.download.urlopen") as network:
             output = run_import(DEFAULT_END_MONTH, self.data)
         network.assert_not_called()
 
@@ -177,7 +177,7 @@ class ImportTest(TestCase):
         for month in self.months[:-1]:
             self.write_archive(month, [month])
 
-        with patch("axa_data_science_challenge.trips.download.urlopen", side_effect=AssertionError("unexpected network request")) as network:
+        with patch("src.trips.download.urlopen", side_effect=AssertionError("unexpected network request")) as network:
             with self.assertRaisesRegex(FileNotFoundError, "202604-citibike-tripdata.zip"):
                 run_import(DEFAULT_END_MONTH, self.data)
 
@@ -192,7 +192,7 @@ class ImportTest(TestCase):
         for month in self.months[1:]:
             self.write_archive(month, [month])
 
-        with patch("axa_data_science_challenge.trips.download.urlopen") as network:
+        with patch("src.trips.download.urlopen") as network:
             with self.assertRaisesRegex(ValueError, "202505-citibike-tripdata.zip"):
                 run_import(DEFAULT_END_MONTH, self.data)
 
@@ -237,7 +237,7 @@ class ImportTest(TestCase):
             archive.writestr("trips.csv", ",".join(SOURCE_COLUMNS))
         payload = binary.getvalue()
 
-        with patch("axa_data_science_challenge.trips.download.urlopen") as network:
+        with patch("src.trips.download.urlopen") as network:
             response = network.return_value.__enter__.return_value
             response.status = 200
             response.headers = {"Content-Length": str(len(payload))}
