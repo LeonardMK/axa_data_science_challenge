@@ -106,7 +106,9 @@ def test_empty_sample():
 
 
 def simulate(**settings):
-    base = pl.DataFrame(dict(members=[100], usage=[100], frequency=[0.001]))
+    base = pl.DataFrame(
+        dict(members=[100], usage=[100], frequency=[0.001], reports=[100])
+    )
     distribution = outcomes(samples()[CITY].head(1), 100)
     values = DEFAULTS | dict(fixed=35, price=20) | settings
     return economics(base, distribution, values)
@@ -201,7 +203,7 @@ def test_dashboard_with_reports(tmp_path, reports):
     assert reset == (CITY, *DEFAULTS.values())
     calculate = callback("scenario-results")
     assert calculate(LOCAL, *reset[1:])[0].children
-    assert calculate(CITY, 0, *reset[2:])[1].children.startswith("No policies")
+    assert calculate(CITY, 0, *reset[2:])[3].children.startswith("No policies")
 
 
 @pytest.mark.parametrize("explicit", [True, False])
@@ -223,3 +225,34 @@ def test_report_discovery(tmp_path, explicit):
     ):
         main(args)
     create.assert_called_once_with(trips.return_value, events.return_value, path)
+
+
+def test_poisson_rate_and_empty_year():
+    from src.app.evidence import poisson_rate_interval
+
+    annual = pl.DataFrame({"reports": [377], "trips": [45526969]})
+    assert poisson_rate_interval(annual) == pytest.approx((7.486039, 9.159951))
+    low, high = poisson_rate_interval(annual.with_columns(reports=pl.lit(0)))
+    assert low == 0 and high > 0
+
+
+def test_price_interval_holds_expenses_fixed():
+    row = simulate().row(0, named=True)
+    assert row["log_variance"] == pytest.approx(0.01)
+    assert row["price_low"] == pytest.approx((12 / 1.2165225 + 5.5) / 0.8, rel=0.00001)
+    assert row["price_high"] == pytest.approx((12 * 1.2165225 + 5.5) / 0.8, rel=0.00001)
+    assert simulate(adoption=0).item(0, "price_low") is None
+    assert simulate(pay0=0).item(0, "price_high") is None
+
+
+def test_outcome_mix_variance_tracks_weighted_payments():
+    base = pl.DataFrame(
+        dict(members=[100], usage=[100], frequency=[0.001], reports=[100])
+    )
+    mix = outcomes(samples()[CITY], 100)
+    values = DEFAULTS | dict(cost0=0, cost1=0, cost2=200, cost3=200)
+    row = economics(base, mix, values).row(0, named=True)
+    assert row["log_variance"] == pytest.approx(0.01 + 0.25)
+    assert row["price_low"] < row["required"] < row["price_high"]
+    zero = base.with_columns(reports=pl.lit(0), frequency=pl.lit(0.0))
+    assert economics(zero, mix, values).item(0, "price_high") is None

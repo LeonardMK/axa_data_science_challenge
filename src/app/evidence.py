@@ -106,3 +106,14 @@ def outcomes(events: pl.DataFrame, reports: int) -> pl.DataFrame:
         lower=((center - radius) * scale).clip(0, reports),
         upper=((center + radius) * scale).clip(0, reports),
     )
+
+
+def poisson_rate_interval(base: pl.DataFrame) -> tuple[float, float]:
+    count = pl.col("reports")
+    center = count + Z95**2 / 2
+    radius = Z95 * (count + Z95**2 / 4).sqrt()
+    scale = 1e6 / pl.col("trips")
+    return base.select(
+        low=(center - radius).clip(lower_bound=0) * scale,
+        high=(center + radius) * scale,
+    ).row(0)

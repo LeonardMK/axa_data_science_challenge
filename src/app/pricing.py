@@ -2,7 +2,7 @@ from math import isfinite
 
 import polars as pl
 
-from .evidence import CATEGORIES
+from .evidence import CATEGORIES, Z95
 
 BASIC = {
     "adoption": ("Adoption (%)", 10, 100),
@@ -72,12 +72,28 @@ def assumptions(values):
     return pl.concat(variants, how="vertical")
 
 
+def payment_moments(payments, shares):
+    mean = pl.sum_horizontal(
+        [cost * share for cost, share in zip(payments, shares, strict=True)]
+    )
+    variance = pl.sum_horizontal(
+        [
+            (cost - mean) ** 2 * share
+            for cost, share in zip(payments, shares, strict=True)
+        ]
+    )
+    return mean, variance
+
+
 def model(base, distribution, values):
     shares = distribution.head(len(CATEGORIES))["share"]
     if shares.null_count():
         raise ValueError("No matching NYPD collisions. Choose a populated geography.")
-    rates = [pl.col(f"pay{i}") / 100 * share for i, share in enumerate(shares)]
-    costs = [rate * pl.col(f"cost{i}") for i, rate in enumerate(rates)]
+    payment_rates = [pl.col(f"pay{i}") / 100 for i in range(len(shares))]
+    rates = [rate * share for rate, share in zip(payment_rates, shares, strict=True)]
+    payments = [rate * pl.col(f"cost{i}") for i, rate in enumerate(payment_rates)]
+    mean, variance = payment_moments(payments, shares)
+    mix_variance = variance / distribution.item(0, "n")
     return (
         assumptions(values)
         .join(base, how="cross")
@@ -91,7 +107,10 @@ def model(base, distribution, values):
             / 100
             * (1 + pl.col("uplift") / 100),
             paid_share=pl.sum_horizontal(rates),
-            per_event=pl.sum_horizontal(costs) * pl.col("severity"),
+            per_event=mean * pl.col("severity"),
+            log_variance=pl.when((pl.col("reports") > 0) & (mean > 0)).then(
+                1 / pl.col("reports") + mix_variance / mean**2
+            ),
         )
         .with_columns(
             claims=pl.col("policies") * pl.col("events") * pl.col("paid_share"),
@@ -106,6 +125,9 @@ def economics(base, distribution, values):
     net = 1 - pl.col("commission") / 100
     target = (100 - pl.col("commission") - pl.col("margin")) / 100
     contribution = pl.col("price") * net - pure - pl.col("admin")
+    expense = pl.col("admin") + pl.col("overhead")
+    loaded = pure + pl.col("loading_cost")
+    factor = (Z95 * pl.col("log_variance").sqrt()).exp()
     result = (
         model(base, distribution, values)
         .with_columns(
@@ -121,10 +143,9 @@ def economics(base, distribution, values):
             ),
         )
         .with_columns(
-            required=(
-                pure + pl.col("loading_cost") + pl.col("admin") + pl.col("overhead")
-            )
-            / target,
+            required=(loaded + expense) / target,
+            price_low=(loaded / factor + expense) / target,
+            price_high=(loaded * factor + expense) / target,
             threshold=pl.col("minimum") / pl.col("members") * 100,
             delta=pl.col("result") - pl.col("result").first(),
         )

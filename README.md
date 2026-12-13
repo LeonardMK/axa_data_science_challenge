@@ -109,3 +109,11 @@ Both commands default to May 2025 through April 2026. To use another window, pas
 The offline import verifies the manifest, the 29 source fields, unique collision IDs, required values, and monthly coverage. `crash_date` is a date, coordinates are floating point, injury and fatality counts are integers, and the remaining fields are text. The date, time, collision ID, and eight injury and fatality counts are required. The other 18 fields retain their source nulls. The importer reads the staged Parquet back and checks the schema and data before atomically replacing `data/crashes.parquet`.
 
 The default trip and NYPD outputs cover May 1, 2025 at 00:00 inclusive through May 1, 2026 at 00:00 exclusive in New York local time. Trips are selected by ride start and collisions by crash date. The Citi Bike operating-report Parquet covers the same twelve report months. These datasets have no shared event identifier.
+
+### Statistical intervals
+
+Risk Analysis uses the 95% Poisson score interval for the report rate at fixed exposure. The projected outcome intervals separately use Wilson limits with the observed report count fixed.
+
+The required annual price uses an approximate 95% log-delta interval. For each of the four mutually exclusive categories, let w be payout probability times mean payment and p its NYPD share. With M = sum(p w), K reports and n police collisions, the estimated log loss variance is 1/K + sum(p (w − M)²)/(n M²). This combines Poisson counts with multinomial shares, accounting for the constraint that shares sum to one. Multiply loaded loss by exp(±1.96 times the square root of that variance), then apply unchanged expenses, commission and margin. The interval is unavailable at zero reports, zero mean payment or zero enrollment.
+
+This approximation assumes independent samples, fixed exposure and stable reporting. Overlap between sources, sparse events, clustering and changes in reporting can affect coverage. It excludes uncertainty in scenario settings and in transferring police outcomes. The interval describes a modeled mean price, not next year's realized losses.

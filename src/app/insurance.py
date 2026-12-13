@@ -1,6 +1,6 @@
 from dash import Input, Output, dcc, html
 
-from .evidence import CITY, outcomes, populations, portfolio
+from .evidence import CITY, outcomes, poisson_rate_interval, populations, portfolio
 from .pricing import ADVANCED, BASIC, COVER, DEFAULTS, FIELDS, economics
 
 VIEWS = ("Portfolio Overview", "Risk Analysis", "Insurance Simulator")
@@ -36,7 +36,7 @@ def summary(base):
                 ("Reported trips", f"{row['trips']:,}"),
                 ("Annual member trips", f"{row['member_trips']:,}"),
                 ("Mean membership stock", f"{row['members']:,.0f}"),
-                ("Trips per member-year", f"{row['usage']:,.1f}"),
+                ("Estimated trips per member-year", f"{row['usage']:,.1f}"),
             ]
         ),
         html.P(
@@ -73,6 +73,7 @@ def comparison(scope, distribution):
 
 def risk_view(reports, base, distributions):
     row = base.row(0, named=True)
+    low, high = poisson_rate_interval(base)
     monthly = reports.select(
         "report_month", "reported_crashes", "reported_trips", "rate"
     )
@@ -94,7 +95,7 @@ def risk_view(reports, base, distributions):
     return [
         html.H2("Citi Bike · reported crashes"),
         html.P(
-            f"{row['reports']:,} reports across {row['trips']:,} trips · {row['rate']:.2f} reports per million. Reporting behaviour can change. Zero reports do not establish zero crashes."
+            f"{row['reports']:,} reports across {row['trips']:,} trips · {row['rate']:.2f} reports per million (95% Poisson score CI {low:.2f} – {high:.2f}). Reporting behaviour can change. Zero reports do not establish zero crashes."
         ),
         html.Div(
             [
@@ -184,6 +185,12 @@ def money(value):
     return "—" if value is None else f"${value:,.2f}"
 
 
+def price_interval(row):
+    if row["price_low"] is None:
+        return "95% price interval unavailable without positive report volume, assumed mean payment and enrollment."
+    return f"Approx. 95% CI for required price · {money(row['price_low'])} – {money(row['price_high'])} per year"
+
+
 def results(base, distribution, values):
     try:
         scenarios = economics(base, distribution, values)
@@ -192,7 +199,7 @@ def results(base, distribution, values):
     row = scenarios.row(0, named=True)
     ratio = "—" if row["loss_ratio"] is None else f"{row['loss_ratio']:.1f}%"
     variants = [
-        (v["scenario"], money(v["result"]), money(v["delta"]))
+        (v["scenario"], money(v["required"]), money(v["result"]), money(v["delta"]))
         for v in scenarios.slice(1).iter_rows(named=True)
     ]
     return [
@@ -204,12 +211,17 @@ def results(base, distribution, values):
                 ("Annual result", money(row["result"])),
             ]
         ),
+        html.P(price_interval(row), className="decision"),
         html.P(
-            "No policies at zero adoption. A required price is unavailable. "
+            "Includes statistical uncertainty in the report rate and NYPD outcome mix, assuming independent samples. Usage, payouts and costs are fixed. Reporting and transfer bias are excluded. This interval does not predict next year’s losses."
+        ),
+        html.P(
+            (
+                "No policies at zero adoption. A required price is unavailable. "
+                if not row["policies"]
+                else ""
+            )
             + break_even(row)
-            if not row["policies"]
-            else break_even(row),
-            className="decision",
         ),
         html.H3("Annual economics · USD"),
         table(
@@ -239,11 +251,11 @@ def results(base, distribution, values):
         html.P(
             "Required price includes loading, commission and target margin. Operating result deducts payouts, commission, administration and fixed costs from revenue. Loading and target profit are pricing goals."
         ),
-        html.H3("Sensitivity · annual result"),
+        html.H3("Sensitivity · price and annual result"),
         html.P(
             "One relative change at a time, holding retail price fixed. Adoption is capped at 100%."
         ),
-        table(["Change", "Result", "Difference"], variants),
+        table(["Change", "Required price", "Result", "Result change"], variants),
     ]
 
 
