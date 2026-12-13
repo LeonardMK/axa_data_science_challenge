@@ -9,7 +9,7 @@ import pytest
 
 from citibike.period import months_ending
 from crashes.ingest import run_import
-from crashes.schema import FIELDS, REQUIRED, SOURCE_COLUMNS
+from crashes.schema import FIELDS, REQUIRED
 
 
 def make_snapshot(data_dir: Path, change=None):
@@ -18,18 +18,18 @@ def make_snapshot(data_dir: Path, change=None):
     path = cache / "snapshot.csv"
     with path.open("w", encoding="utf-8", newline="") as output:
         writer = csv.writer(output)
-        writer.writerow(SOURCE_COLUMNS)
+        writer.writerow(FIELDS)
         for index, month in enumerate(months_ending("2026-11")):
             year, number = month.split("-")
             row = [""] * len(FIELDS)
-            row[0] = f"{number}/01/{year}"
+            row[0] = f"{year}-{number}-01T00:00:00.000"
             row[1] = "10:15"
             row[10:18] = ["0"] * 8
             row[23] = str(index)
             if change and index == 0:
                 change(row)
             writer.writerow(row)
-    manifest = {"sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "bytes": path.stat().st_size}
+    manifest = {"sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "bytes": path.stat().st_size, "end_month": "2026-11"}
     path.with_suffix(".json").write_text(json.dumps(manifest), encoding="utf-8")
     return path
 
@@ -78,7 +78,7 @@ def test_download_records_snapshot_metadata(tmp_path, monkeypatch):
     from crashes import download
 
     stream = io.StringIO(newline="")
-    csv.writer(stream).writerow(SOURCE_COLUMNS)
+    csv.writer(stream).writerow(FIELDS)
     payload = stream.getvalue().encode("utf-8")
 
     class Response(io.BytesIO):
@@ -119,7 +119,7 @@ def test_download_rejects_embedded_server_error(tmp_path, monkeypatch):
     previous = make_snapshot(tmp_path)
     contents = previous.read_bytes()
     stream = io.StringIO(newline="")
-    csv.writer(stream).writerow(SOURCE_COLUMNS)
+    csv.writer(stream).writerow(FIELDS)
     payload = (stream.getvalue() + '{\n  "error": true\n}\n').encode("utf-8")
 
     class Response(io.BytesIO):
@@ -130,3 +130,46 @@ def test_download_rejects_embedded_server_error(tmp_path, monkeypatch):
     with pytest.raises(ValueError, match="Invalid crash CSV"):
         download.download_snapshot(tmp_path)
     assert previous.read_bytes() == contents
+
+
+def test_download_requests_only_the_selected_period():
+    from urllib.parse import parse_qs, urlparse
+
+    from crashes.download import snapshot_url
+
+    query = parse_qs(urlparse(snapshot_url("2026-11")).query)
+    assert query["$where"] == ["crash_date >= '2025-12-01T00:00:00' AND crash_date < '2026-12-01T00:00:00'"]
+    assert "$limit" in query
+
+
+def test_rejects_snapshot_for_a_different_period(tmp_path):
+    make_snapshot(tmp_path)
+    with pytest.raises(ValueError, match="period"):
+        run_import(tmp_path, "2026-10")
+
+
+def test_rejects_rows_outside_requested_period(tmp_path):
+    make_snapshot(tmp_path, lambda row: row.__setitem__(0, "2025-11-30T00:00:00.000"))
+    with pytest.raises(ValueError, match="outside the requested period"):
+        run_import(tmp_path, "2026-11")
+
+
+def test_download_rejects_api_limit(tmp_path, monkeypatch):
+    import io
+
+    from crashes import download
+
+    stream = io.StringIO(newline="")
+    writer = csv.writer(stream)
+    writer.writerow(FIELDS)
+    writer.writerow(["value"] * len(FIELDS))
+    payload = stream.getvalue().encode("utf-8")
+
+    class Response(io.BytesIO):
+        status = 200
+        headers = {}
+
+    monkeypatch.setattr(download, "MAX_ROWS", 1)
+    monkeypatch.setattr(download, "urlopen", lambda url, timeout: Response(payload))
+    with pytest.raises(ValueError, match="row limit"):
+        download.download_snapshot(tmp_path)

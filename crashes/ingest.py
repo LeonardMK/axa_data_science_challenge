@@ -20,13 +20,12 @@ from .schema import (
     COUNTS,
     FIELDS,
     REQUIRED,
-    SOURCE_COLUMNS,
     create_table_sql,
 )
 
 
 def _date(value: str) -> str:
-    return datetime.strptime(value, "%m/%d/%Y").date().isoformat()
+    return datetime.fromisoformat(value).date().isoformat()
 
 
 def _value(field: str, value: str):
@@ -46,10 +45,12 @@ def _values(row: list[str], crash_date: str) -> tuple:
     return (crash_date, *values[1:])
 
 
-def _verify_snapshot(path: Path) -> None:
+def _verify_snapshot(path: Path, end_month: str) -> None:
     manifest = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
     with path.open("rb") as source:
         digest = hashlib.file_digest(source, "sha256").hexdigest()
+    if manifest["end_month"] != end_month:
+        raise ValueError("Snapshot period does not match the requested period")
     if digest != manifest["sha256"] or path.stat().st_size != manifest["bytes"]:
         raise ValueError("Snapshot does not match its download manifest")
 
@@ -59,7 +60,7 @@ def _load_rows(connection: sqlite3.Connection, path: Path, months: tuple[str, ..
     placeholders = ", ".join("?" for _ in FIELDS)
     with path.open(encoding="utf-8-sig", newline="") as source:
         reader = csv.reader(source, strict=True)
-        if tuple(next(reader)) != SOURCE_COLUMNS:
+        if tuple(next(reader)) != FIELDS:
             raise ValueError("Unexpected crash CSV header")
         for row in reader:
             try:
@@ -67,16 +68,17 @@ def _load_rows(connection: sqlite3.Connection, path: Path, months: tuple[str, ..
                     raise ValueError(f"Expected {len(FIELDS)} fields, found {len(row)}")
                 crash_date = _date(row[0])
                 month = crash_date[:7]
-                if month in months:
-                    connection.execute(f"INSERT INTO crashes VALUES ({placeholders})", _values(row, crash_date))
-                    counts[month] += 1
+                if month not in months:
+                    raise ValueError(f"Crash date {crash_date} is outside the requested period")
+                connection.execute(f"INSERT INTO crashes VALUES ({placeholders})", _values(row, crash_date))
+                counts[month] += 1
             except (ValueError, sqlite3.Error) as error:
                 raise ValueError(f"{path.name}, CSV line {reader.line_num}: {error}") from error
     return counts
 
 
 def build_database(path: Path, snapshot: Path, months: tuple[str, ...]) -> Counter:
-    _verify_snapshot(snapshot)
+    _verify_snapshot(snapshot, months[-1])
     with closing(sqlite3.connect(path)) as connection, connection:
         connection.execute(create_table_sql())
         counts = _load_rows(connection, snapshot, months)
