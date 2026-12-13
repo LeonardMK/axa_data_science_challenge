@@ -1,14 +1,13 @@
-"""Prepare compact geographic and time aggregates from the trip database."""
+"""Prepare compact geographic and time aggregates from Citi Bike Parquet."""
 
-import sqlite3
 from calendar import monthrange
-from contextlib import closing
 from datetime import date, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
 import polars as pl
 
+from .load import TRIP_SCHEMA
 from .period import months_ending
 
 BATCH_SIZE = 100_000
@@ -30,20 +29,17 @@ DASHBOARD_SCHEMA = {
     "end_hour": pl.UInt8,
 }
 AGGREGATE_KEYS = tuple(column for column in DASHBOARD_SCHEMA if column != "trip_count")
-TRIP_PROJECTION = {
-    "started_at": pl.String,
-    "ended_at": pl.String,
-    "start_lat": pl.Float64,
-    "start_lng": pl.Float64,
-    "end_lat": pl.Float64,
-    "end_lng": pl.Float64,
-}
-WINDOW_TRIPS = """
-    SELECT started_at, ended_at, start_lat, start_lng, end_lat, end_lng
-    FROM trips
-    WHERE (started_at >= ? AND started_at < ?)
-       OR (ended_at >= ? AND ended_at < ?)
-"""
+TRIP_PROJECTION = (
+    "started_at",
+    "ended_at",
+    "start_lat",
+    "start_lng",
+    "end_lat",
+    "end_lng",
+)
+PROJECTED_TRIP_SCHEMA = pl.Schema(
+    {column: TRIP_SCHEMA[column] for column in TRIP_PROJECTION}
+)
 
 
 def _first_day(month: str) -> date:
@@ -152,10 +148,8 @@ def _same_cell_rows(trips: pl.DataFrame) -> pl.DataFrame:
     )
 
 
-def _aggregate_batch(rows: list[tuple], months: tuple[str, ...]) -> pl.DataFrame:
-    trips = pl.DataFrame(
-        rows, schema=TRIP_PROJECTION, orient="row", strict=True
-    ).select(
+def _aggregate_batch(batch: pl.DataFrame, months: tuple[str, ...]) -> pl.DataFrame:
+    trips = batch.select(
         *_endpoint_columns("start", "started_at", months),
         *_endpoint_columns("end", "ended_at", months),
     )
@@ -173,17 +167,19 @@ def _aggregate_batch(rows: list[tuple], months: tuple[str, ...]) -> pl.DataFrame
     )
 
 
-def _window_aggregates(
-    connection: sqlite3.Connection, months: tuple[str, ...]
-) -> pl.DataFrame:
-    lower_bound = _first_day(months[0]).isoformat()
-    upper_bound = _next_month(_first_day(months[-1])).isoformat()
-    with closing(
-        connection.execute(WINDOW_TRIPS, (lower_bound, upper_bound) * 2)
-    ) as trips:
-        batches = []
-        while rows := trips.fetchmany(BATCH_SIZE):
-            batches.append(_aggregate_batch(rows, months))
+def _window_aggregates(trips: pl.LazyFrame, months: tuple[str, ...]) -> pl.DataFrame:
+    lower_bound = pl.lit(_first_day(months[0]).isoformat())
+    upper_bound = pl.lit(_next_month(_first_day(months[-1])).isoformat())
+    in_window = pl.col("started_at", "ended_at").is_between(
+        lower_bound, upper_bound, closed="left"
+    )
+    selected = trips.filter(pl.any_horizontal(in_window))
+    batches = [
+        _aggregate_batch(batch, months)
+        for batch in selected.collect_batches(
+            chunk_size=BATCH_SIZE, maintain_order=False, lazy=False, engine="streaming"
+        )
+    ]
     if not batches:
         return pl.DataFrame(schema=DASHBOARD_SCHEMA)
     return (
@@ -203,29 +199,37 @@ def _validate_month_coverage(aggregates: pl.DataFrame, months: tuple[str, ...]) 
             )
 
 
-def _read_aggregates(database: Path, months: tuple[str, ...]) -> pl.DataFrame:
-    uri = f"{database.resolve().as_uri()}?mode=ro"
+def _read_aggregates(source: Path, months: tuple[str, ...]) -> pl.DataFrame:
     try:
-        with closing(
-            sqlite3.connect(uri, uri=True, timeout=5.0, isolation_level=None)
-        ) as source:
-            source.execute("BEGIN")
-            aggregates = _window_aggregates(source, months)
-    except sqlite3.Error as error:
+        trips = pl.scan_parquet(
+            source,
+            glob=False,
+            hive_partitioning=False,
+            use_statistics=True,
+            cache=False,
+        ).select(*TRIP_PROJECTION)
+        if trips.collect_schema() != PROJECTED_TRIP_SCHEMA:
+            raise ValueError(
+                f"Unexpected trip column types in {source}. Run the Citi Bike import first."
+            )
+        aggregates = _window_aggregates(trips, months)
+    except (OSError, pl.exceptions.PolarsError) as error:
         raise ValueError(
-            f"Cannot read the PR #4 trip schema from {database}: {error}"
+            f"Cannot read the Citi Bike trip Parquet file {source}: {error}"
         ) from error
     _validate_month_coverage(aggregates, months)
     return aggregates
 
 
-def _validate_paths(database: Path, output: Path) -> None:
-    if not database.is_file():
+def _validate_paths(source: Path, output: Path) -> None:
+    if not source.is_file():
         raise FileNotFoundError(
-            f"Trip database not found: {database}. Run the Citi Bike import first."
+            f"Trip Parquet file not found: {source}. Run the Citi Bike import first."
         )
-    if output.exists() and output.samefile(database):
-        raise ValueError("The dashboard output must differ from the source database.")
+    if output.exists() and output.samefile(source):
+        raise ValueError(
+            "The dashboard output must differ from the source Parquet file."
+        )
 
 
 def _publish(aggregates: pl.DataFrame, output: Path) -> None:
@@ -243,13 +247,13 @@ def _publish(aggregates: pl.DataFrame, output: Path) -> None:
 
 
 def prepare_dashboard_data(
-    database: Path,
+    source: Path,
     output: Path,
     end_month: str,
     start_month: str | None = None,
 ) -> Path:
     """Write calendar-filtered trip totals and map cells to a Parquet file."""
-    _validate_paths(database, output)
+    _validate_paths(source, output)
     months = _selected_months(start_month, end_month)
-    _publish(_read_aggregates(database, months), output)
+    _publish(_read_aggregates(source, months), output)
     return output

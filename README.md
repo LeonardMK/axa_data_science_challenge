@@ -4,46 +4,46 @@ This repository prepares public NYC Citi Bike trips for an analysis of how a bik
 
 ## Import trip data
 
-Use Python 3.13 from the repository root. The download command retrieves about 7.2 GB from the [official Citi Bike archive](https://s3.amazonaws.com/tripdata/index.html). Allow additional disk space for the database and indexes.
+Create a Python 3.13 virtual environment and install the pinned runtime dependency from the repository root. The download command retrieves about 7.2 GB from the [official Citi Bike archive](https://s3.amazonaws.com/tripdata/index.html). Allow additional disk space for the temporary build files and the final Parquet file.
 
 ```bash
-python3 -m citibike.download --data-dir data
-python3 -m citibike.ingest --data-dir data
+python3.13 -m venv .venv
+.venv/bin/python -m pip install -r requirements.txt
+.venv/bin/python -m citibike.download --data-dir data
+.venv/bin/python -m citibike.ingest --data-dir data
 ```
 
 The reproducible challenge snapshot covers December 2025 through November 2026. November was the latest published NYC month on December 13, 2026. Pass `--end-month YYYY-MM` to both commands to explicitly request a different twelve-month window.
 
-The download script runs separately. The import command uses local ZIP files only and exits with an error if an archive is missing. The job streams every CSV member into `data/trips.sqlite` and reports imported row counts. The download script logs archive sizes and SHA-256 digests. Complete archives are kept under `data/trips/` for subsequent builds. It counts a ride ID once when the trip fields match within a latitude tolerance of 0.000000000001 degrees, preferring the archive for the month the ride started. The job fails on conflicting copies, missing or invalid archives, or trip starts that do not cover the requested calendar months. The job retains trips starting outside the requested calendar months. Filter by local start time when analyzing the period. On success it replaces the previous database atomically.
+The download command keeps the source ZIP files under `data/trips/` and logs their sizes and SHA-256 digests. The import command uses those files offline and fails if an archive is missing or invalid. It logs its progress and counts, validates the source rows, and uses Polars to write `data/trips.parquet`, sorted by ride ID.
+
+The import compares station IDs numerically only when two rows share a ride ID and allows latitude differences up to 0.000000000001 degrees. It keeps one row for equivalent copies, preferring the archive for the month the ride started. Conflicting copies stop the build. Trips starting outside the requested months are retained. Filter by local start time when analyzing the period.
+
+Before publishing, the import reads the staged Parquet back in batches and verifies the schema, nonempty and unique ride IDs, row counts per archive, and coverage of the requested start months. It replaces the output atomically after these checks pass.
 
 ## Data layout
 
-`trips` contains one row per ride, the thirteen original fields, and the archive month in `source_month`. Station IDs are retained as text, empty station and coordinate values are stored as NULL, and trip timestamps retain the local values supplied by Citi Bike. The ride ID is the primary key. Secondary indexes cover start time and start station plus start time.
+`data/trips.parquet` contains one row per ride, the thirteen original fields, and the archive month in `source_month`. Station IDs are retained as text, empty station and coordinate values are stored as null, and trip timestamps retain the local values supplied by Citi Bike. The import enforces `ride_id` as the unique record key.
 
-Git excludes the contents of `data/`. Future MLflow runs will use a separate metadata database at `data/mlflow/tracking.sqlite` and their own artifact directory. [MLflow documentation](https://mlflow.org/docs/latest/ml/tracking/tutorials/local-database/)
+Git excludes the contents of `data/`.
 
 ## Explore trip activity
 
-Create a Python 3.13 environment from the repository root and install the dashboard dependencies.
+Use the Python 3.13 environment from the import steps. Once the trip import has published `data/trips.parquet`, install the dashboard dependencies, prepare the dashboard aggregates, and start the app.
 
 ```bash
-python3 -m venv .venv
 .venv/bin/python -m pip install -r requirements-dashboard.txt
-```
-
-Once the import has published `data/trips.sqlite`, prepare the dashboard data and start the app.
-
-```bash
-.venv/bin/python -m citibike.dashboard_cli prepare --database data/trips.sqlite --output data/dashboard.parquet
+.venv/bin/python -m citibike.dashboard_cli prepare --trips data/trips.parquet --output data/dashboard.parquet
 .venv/bin/python -m citibike.dashboard_cli serve --data data/dashboard.parquet
 ```
 
-Open the dashboard in your browser. The browser needs internet access to load the CARTO basemap. If the import exits before publishing a database, check its error before running `prepare`. [Local dashboard](http://127.0.0.1:8050)
+Open the dashboard in your browser. The browser needs internet access to load the CARTO basemap. [Local dashboard](http://127.0.0.1:8050)
 
-At startup, `serve` reads the prepared Parquet file once with Polars. The Dash callback closes over that DataFrame and keeps the aggregates in server memory. Changing a filter reaggregates the matching rows in memory and sends the updated figures and summary metrics to the browser. Each server process loads its own copy. Run `prepare` again after changing the SQLite data or analysis period, then restart `serve` to load the new aggregates.
+At startup, `serve` reads the prepared Parquet file once with Polars. The Dash callback closes over that DataFrame and keeps the aggregates in server memory. Changing a filter reaggregates the matching rows in memory and sends the updated figures and summary metrics to the browser. Each server process loads its own copy. Run `prepare` again after rebuilding the trip Parquet file or changing the analysis period, then restart `serve` to load the new aggregates.
 
-The default window covers December 2025 through November 2026. Override `--end-month YYYY-MM` to use the twelve months through a different end month. Pass both `--start-month YYYY-MM` and `--end-month YYYY-MM` for an explicit inclusive window. Use complete calendar months for daily comparison. Preparation reads SQLite without modifying it and requires at least one trip endpoint in every requested month. It includes starts and ends that fall inside the requested window, even when the ride crosses a window boundary.
+The default window covers December 2025 through November 2026. Override `--end-month YYYY-MM` to use the twelve months through a different end month. Pass both `--start-month YYYY-MM` and `--end-month YYYY-MM` for an explicit inclusive window. Use complete calendar months for daily comparison. Preparation scans the source Parquet in batches, reading only the timestamps and coordinates. It requires at least one trip endpoint in every requested month. It includes starts and ends that fall inside the requested window, even when the ride crosses a window boundary.
 
-Rebuild older dashboard Parquet files with `prepare` before serving. The current schema stores independent start and end aggregates and same-cell ride counts by both endpoints' times.
+If `serve` reports an incompatible dashboard Parquet file, rebuild it with `prepare`. The aggregate schema stores independent start and end counts and same-cell ride counts by both endpoints' times.
 
 An empty month selection includes all covered months. Each start and end is filtered by its own month and hour in New York local time. For example, 18:00–19:00 includes points from 18:00 up to 19:00, excluding 19:00 itself. The default 00:00–24:00 includes every hour. A ride that starts at 17:59 and ends at 18:30 contributes only its end to an 18:00–19:00 selection. The hourly chart shows starts and ends per calendar day across the selected months. The monthly chart divides each month's selected starts and ends by the number of calendar days in that month.
 
@@ -56,6 +56,6 @@ The overview counts start and end points separately. Points with missing coordin
 Install the development tools into the same environment and run the test suite. The fixtures are generated locally.
 
 ```bash
-.venv/bin/python -m pip install -r requirements-dev.txt
+.venv/bin/python -m pip install -r requirements-dev.txt -r requirements-dashboard.txt
 .venv/bin/python -m pytest
 ```

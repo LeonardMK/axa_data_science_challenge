@@ -44,15 +44,15 @@ def test_prepare_uses_requested_calendar_window(
         main(
             [
                 "prepare",
-                "--database",
-                "trips.sqlite",
+                "--trips",
+                "trips.parquet",
                 "--output",
                 "analysis.parquet",
                 *month_flags,
             ]
         )
     prepare.assert_called_once_with(
-        Path("trips.sqlite"), Path("analysis.parquet"), end_month, start_month
+        Path("trips.parquet"), Path("analysis.parquet"), end_month, start_month
     )
     assert "analysis.parquet" in capsys.readouterr().out
 
@@ -104,8 +104,8 @@ def test_prepare_reports_failures_on_standard_error(capsys):
             main(
                 [
                     "prepare",
-                    "--database",
-                    "trips.sqlite",
+                    "--trips",
+                    "trips.parquet",
                     "--output",
                     "analysis.parquet",
                 ]

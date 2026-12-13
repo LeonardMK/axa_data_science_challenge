@@ -1,7 +1,6 @@
 """Prepare and serve the local Citi Bike trip explorer."""
 
 import argparse
-import sqlite3
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -29,10 +28,11 @@ def _build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     prepare = commands.add_parser(
-        "prepare", help="Build Parquet aggregates from SQLite."
+        "prepare",
+        help="Build dashboard aggregates from the Citi Bike trip Parquet file.",
     )
     prepare.add_argument(
-        "--database", type=Path, required=True, help="Citi Bike SQLite database"
+        "--trips", type=Path, required=True, help="Citi Bike trip Parquet file"
     )
     prepare.add_argument(
         "--output", type=Path, required=True, help="dashboard Parquet output"
@@ -62,7 +62,7 @@ def _build_parser() -> argparse.ArgumentParser:
 def _run_command(args: argparse.Namespace) -> None:
     if args.command == "prepare":
         output = prepare_dashboard_data(
-            args.database, args.output, args.end_month, args.start_month
+            args.trips, args.output, args.end_month, args.start_month
         )
         print(f"Prepared dashboard data at {output}")
         return
@@ -81,7 +81,7 @@ def main(argv: Sequence[str] | None = None) -> None:
     args = parser.parse_args(argv)
     try:
         _run_command(args)
-    except (OSError, RuntimeError, ValueError, sqlite3.Error, PolarsError) as error:
+    except (OSError, RuntimeError, ValueError, PolarsError) as error:
         parser.exit(1, f"Dashboard {args.command} failed: {error}\n")
 
 
