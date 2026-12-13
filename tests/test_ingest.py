@@ -24,9 +24,10 @@ class ImportTest(TestCase):
         self.cache.mkdir()
         self.months = months_ending(DEFAULT_END_MONTH)
 
-    def write_archive(self, month, ride_ids, *, trip_month=None, started_at=None):
+    def write_archive(self, month, ride_ids, *, trip_month=None, started_at=None, ended_at=None):
         trip_month = month if trip_month is None else trip_month
         started_at = f"{trip_month}-01 08:15:00" if started_at is None else started_at
+        ended_at = f"{trip_month}-01 08:22:00" if ended_at is None else ended_at
         archive_name = f"{month.replace('-', '')}-citibike-tripdata.zip"
         with ZipFile(self.cache / archive_name, "w") as archive:
             for index, ride_id in enumerate(ride_ids, start=1):
@@ -35,7 +36,7 @@ class ImportTest(TestCase):
                     SOURCE_COLUMNS,
                     [
                         ride_id, "electric_bike", started_at,
-                        f"{month}-01 08:22:00", "Example, Inc.", "001.20",
+                        ended_at, "Example, Inc.", "001.20",
                         "", "", 40.7, -74, "", "", "member",
                     ],
                 ])
@@ -43,8 +44,8 @@ class ImportTest(TestCase):
 
     def test_imports_twelve_months_and_all_csv_members(self):
         self.assertEqual(len(self.months), 12)
-        self.assertEqual(self.months[0], "2025-12")
-        self.assertEqual(self.months[-1], "2026-11")
+        self.assertEqual(self.months[0], "2025-05")
+        self.assertEqual(self.months[-1], "2026-04")
         for month in self.months:
             self.write_archive(month, [f"{month}-first", f"{month}-second"])
 
@@ -79,35 +80,35 @@ class ImportTest(TestCase):
     def test_rounding_difference_prefers_the_start_month_archive(self):
         for month in self.months:
             self.write_archive(month, [month])
-        with ZipFile(self.cache / "202512-citibike-tripdata.zip") as source:
+        with ZipFile(self.cache / "202505-citibike-tripdata.zip") as source:
             first_ride = source.read("trips_1.csv")
-        with ZipFile(self.cache / "202601-citibike-tripdata.zip", "a") as next_month:
+        with ZipFile(self.cache / "202506-citibike-tripdata.zip", "a") as next_month:
             next_month.writestr("overlap.csv", first_ride.replace(b"40.7", b"40.70000000000001"))
 
         output = run_import(DEFAULT_END_MONTH, self.data)
 
         trips = pl.read_parquet(output)
         self.assertEqual(trips.height, 12)
-        source_month = trips.filter(pl.col("ride_id") == "2025-12")["source_month"].item()
-        self.assertEqual(source_month, "2025-12")
+        source_month = trips.filter(pl.col("ride_id") == "2025-05")["source_month"].item()
+        self.assertEqual(source_month, "2025-05")
 
     def test_numeric_station_id_variants_only_apply_to_duplicate_rides(self):
         for month in self.months:
             self.write_archive(month, [month])
-        with ZipFile(self.cache / "202512-citibike-tripdata.zip") as source:
+        with ZipFile(self.cache / "202505-citibike-tripdata.zip") as source:
             first_ride = source.read("trips_1.csv")
-        with ZipFile(self.cache / "202601-citibike-tripdata.zip", "a") as next_month:
+        with ZipFile(self.cache / "202506-citibike-tripdata.zip", "a") as next_month:
             next_month.writestr("overlap.csv", first_ride.replace(b"001.20", b"001.2"))
         output = run_import(DEFAULT_END_MONTH, self.data)
-        trip = pl.read_parquet(output).filter(pl.col("ride_id") == "2025-12")
-        self.assertEqual(trip.select("start_station_id", "source_month").row(0), ("001.20", "2025-12"))
+        trip = pl.read_parquet(output).filter(pl.col("ride_id") == "2025-05")
+        self.assertEqual(trip.select("start_station_id", "source_month").row(0), ("001.20", "2025-05"))
 
     def test_different_nonnumeric_station_ids_remain_conflicts(self):
         for month in self.months:
             self.write_archive(month, [month])
-        with ZipFile(self.cache / "202512-citibike-tripdata.zip") as source:
+        with ZipFile(self.cache / "202505-citibike-tripdata.zip") as source:
             first_ride = source.read("trips_1.csv")
-        with ZipFile(self.cache / "202601-citibike-tripdata.zip", "a") as next_month:
+        with ZipFile(self.cache / "202506-citibike-tripdata.zip", "a") as next_month:
             next_month.writestr("overlap.csv", first_ride.replace(b"001.20", b"SYS038"))
         with self.assertRaisesRegex(ValueError, "conflicting duplicate ride_id"):
             run_import(DEFAULT_END_MONTH, self.data)
@@ -145,9 +146,9 @@ class ImportTest(TestCase):
     def test_station_id_conflict_keeps_previous_parquet(self):
         for month in self.months:
             self.write_archive(month, [month])
-        with ZipFile(self.cache / "202512-citibike-tripdata.zip") as source:
+        with ZipFile(self.cache / "202505-citibike-tripdata.zip") as source:
             first_ride = source.read("trips_1.csv")
-        with ZipFile(self.cache / "202601-citibike-tripdata.zip", "a") as next_month:
+        with ZipFile(self.cache / "202506-citibike-tripdata.zip", "a") as next_month:
             next_month.writestr("overlap.csv", first_ride.replace(b"001.20", b"001.21"))
         previous = self.data / "trips.parquet"
         pl.DataFrame({"ride_id": ["previous"]}).write_parquet(previous, compression="zstd")
@@ -160,9 +161,9 @@ class ImportTest(TestCase):
         for month in self.months:
             self.write_archive(month, [month])
         self.write_archive(self.months[1], [self.months[1], "duplicate"], trip_month=self.months[0])
-        with ZipFile(self.cache / "202601-citibike-tripdata.zip") as source:
+        with ZipFile(self.cache / "202506-citibike-tripdata.zip") as source:
             overlap = source.read("trips_2.csv")
-        with ZipFile(self.cache / "202602-citibike-tripdata.zip", "a") as later_month:
+        with ZipFile(self.cache / "202507-citibike-tripdata.zip", "a") as later_month:
             later_month.writestr("overlap.csv", overlap)
 
         with self.assertRaisesRegex(ValueError, "absent from its start-month archive"):
@@ -173,7 +174,7 @@ class ImportTest(TestCase):
             self.write_archive(month, [month])
 
         with patch("citibike.download.urlopen", side_effect=AssertionError("unexpected network request")) as network:
-            with self.assertRaisesRegex(FileNotFoundError, "202611-citibike-tripdata.zip"):
+            with self.assertRaisesRegex(FileNotFoundError, "202604-citibike-tripdata.zip"):
                 run_import(DEFAULT_END_MONTH, self.data)
 
         network.assert_not_called()
@@ -188,30 +189,40 @@ class ImportTest(TestCase):
             self.write_archive(month, [month])
 
         with patch("citibike.download.urlopen") as network:
-            with self.assertRaisesRegex(ValueError, "202512-citibike-tripdata.zip"):
+            with self.assertRaisesRegex(ValueError, "202505-citibike-tripdata.zip"):
                 run_import(DEFAULT_END_MONTH, self.data)
 
         network.assert_not_called()
         self.assertFalse((self.data / "trips.parquet").exists())
 
-    def test_retains_trips_started_before_the_analysis_window(self):
+    def test_exports_only_local_ride_starts_within_the_analysis_window(self):
         for month in self.months:
             self.write_archive(month, [month])
-        self.write_archive("2025-11", ["boundary"])
-        with ZipFile(self.cache / "202511-citibike-tripdata.zip") as source:
-            boundary = source.read("trips_1.csv")
-        with ZipFile(self.cache / "202512-citibike-tripdata.zip", "a") as archive:
-            archive.writestr("boundary.csv", boundary)
+        self.write_archive("2025-05", ["first-in-window"], started_at="2025-05-01 00:00:00")
+        self.write_archive("2026-04", ["crossing-end"], started_at="2026-04-30 23:59:59", ended_at="2026-05-01 00:04:00")
+        for ride_id, started_at, target in (
+            ("before-window", "2025-04-30 23:59:59", "202505"),
+            ("at-exclusive-end", "2026-05-01 00:00:00", "202604"),
+        ):
+            self.write_archive("2026-05", [ride_id], started_at=started_at, ended_at="2026-05-01 00:04:00")
+            with ZipFile(self.cache / "202605-citibike-tripdata.zip") as source:
+                boundary = source.read("trips_1.csv")
+            with ZipFile(self.cache / f"{target}-citibike-tripdata.zip", "a") as archive:
+                archive.writestr(f"{ride_id}.csv", boundary)
+
         output = run_import(DEFAULT_END_MONTH, self.data)
-        trip = pl.read_parquet(output).filter(pl.col("ride_id") == "boundary")
-        self.assertTrue(trip["started_at"].item().startswith("2025-11"))
+        trips = pl.read_parquet(output)
+        self.assertEqual(trips["started_at"].min(), "2025-05-01 00:00:00")
+        self.assertEqual(trips["started_at"].max(), "2026-04-30 23:59:59")
+        self.assertEqual(trips.filter(pl.col("ride_id") == "crossing-end")["ended_at"].item(), "2026-05-01 00:04:00")
+        self.assertEqual(trips.height, 12)
 
     def test_no_trips_started_in_requested_calendar_month_stops_publication(self):
         for month in self.months[1:]:
             self.write_archive(month, [month])
         self.write_archive(self.months[0], [self.months[0]], trip_month=self.months[1])
 
-        with self.assertRaisesRegex(ValueError, "No rides started in the requested month 2025-12"):
+        with self.assertRaisesRegex(ValueError, r"Citi Bike ride-start month coverage differs. Missing: .*2025-05"):
             run_import(DEFAULT_END_MONTH, self.data)
 
         self.assertFalse((self.data / "trips.parquet").exists())
@@ -235,7 +246,7 @@ class ImportTest(TestCase):
     def test_empty_archive_blocks_publication(self):
         for month in self.months[1:]:
             self.write_archive(month, [month])
-        with ZipFile(self.cache / "202512-citibike-tripdata.zip", "w") as archive:
+        with ZipFile(self.cache / "202505-citibike-tripdata.zip", "w") as archive:
             archive.writestr("trips.csv", ",".join(SOURCE_COLUMNS))
 
         with self.assertRaisesRegex(ValueError, "archive contains no trip rows"):
@@ -244,7 +255,7 @@ class ImportTest(TestCase):
     def test_malformed_row_blocks_publication_with_its_source_line(self):
         for month in self.months[1:]:
             self.write_archive(month, [month])
-        with ZipFile(self.cache / "202512-citibike-tripdata.zip", "w") as archive:
+        with ZipFile(self.cache / "202505-citibike-tripdata.zip", "w") as archive:
             archive.writestr("trips.csv", ",".join(SOURCE_COLUMNS) + "\nshort-row\n")
 
         with self.assertRaisesRegex(ValueError, "trips.csv, CSV line 2"):

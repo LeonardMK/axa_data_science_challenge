@@ -40,8 +40,10 @@ def verify_parquet(output: Path, expected: dict[str, int]) -> None:
         start_months.update(batch["started_at"].str.slice(0, 7).unique())
     if dict(archive_counts) != expected:
         raise ValueError(f"Unexpected Parquet row counts by source month: {dict(archive_counts)}.")
-    for month in expected.keys() - start_months:
-        raise ValueError(f"No rides started in the requested month {month}.")
+    if start_months != expected.keys():
+        missing = sorted(expected.keys() - start_months)
+        outside = sorted(start_months - expected.keys())
+        raise ValueError(f"Citi Bike ride-start month coverage differs. Missing: {missing}. Outside: {outside}.")
     logging.info("Verified %s trips in the Parquet file", archive_counts.total())
 
 

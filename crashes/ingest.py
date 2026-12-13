@@ -73,8 +73,9 @@ def _validate_crashes(crashes: pl.DataFrame, months: tuple[str, ...], expected_r
     counts = _monthly_counts(crashes)
     if counts.keys() - set(months):
         raise ValueError("Crash dates outside the requested period")
-    if set(months) - counts.keys():
-        raise ValueError("Snapshot does not contain every requested month")
+    missing = sorted(set(months) - counts.keys())
+    if missing:
+        raise ValueError(f"NYPD snapshot is missing requested months: {', '.join(missing)}")
     return counts
 
 
