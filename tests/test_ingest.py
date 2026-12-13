@@ -120,6 +120,31 @@ class ImportTest(TestCase):
         with self.assertRaisesRegex(ValueError, "conflicting duplicate ride_id"):
             run_import(DEFAULT_END_MONTH, self.data)
 
+    def test_sorted_insert_keeps_source_id_and_rejects_duplicate_primary_key(self):
+        for month in self.months:
+            self.write_archive(month, [f"{month}-z", f"{month}-a"])
+        database = run_import(DEFAULT_END_MONTH, self.data)
+        with closing(sqlite3.connect(database)) as connection:
+            insertion_order = [row[0] for row in connection.execute("SELECT ride_id FROM trips ORDER BY rowid")]
+            self.assertEqual(insertion_order, sorted(insertion_order))
+            with self.assertRaises(sqlite3.IntegrityError):
+                connection.execute("INSERT INTO trips SELECT * FROM trips LIMIT 1")
+
+    def test_station_id_conflict_keeps_previous_database(self):
+        for month in self.months:
+            self.write_archive(month, [month])
+        with ZipFile(self.cache / "202512-citibike-tripdata.zip") as source:
+            first_ride = source.read("trips_1.csv")
+        with ZipFile(self.cache / "202601-citibike-tripdata.zip", "a") as next_month:
+            next_month.writestr("overlap.csv", first_ride.replace(b"001.20", b"001.21"))
+        previous = self.data / "trips.sqlite"
+        with closing(sqlite3.connect(previous)) as connection, connection:
+            connection.execute("CREATE TABLE previous_build (value TEXT)")
+        contents = previous.read_bytes()
+        with self.assertRaisesRegex(ValueError, "conflicting duplicate ride_id"):
+            run_import(DEFAULT_END_MONTH, self.data)
+        self.assertEqual(previous.read_bytes(), contents)
+
     def test_cross_archive_duplicate_without_start_month_copy_blocks_publication(self):
         for month in self.months:
             self.write_archive(month, [month])
