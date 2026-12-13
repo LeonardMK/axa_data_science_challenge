@@ -11,11 +11,11 @@ uv run --locked --no-dev python -m citibike.download --data-dir data
 uv run --locked --no-dev python -m citibike.ingest --data-dir data
 ```
 
-The reproducible challenge snapshot covers December 2025 through November 2026. November was the latest published NYC month on December 13, 2026. Pass `--end-month YYYY-MM` to both commands to explicitly request a different twelve-month window.
+The default challenge window covers May 2025 through April 2026 in New York local time. Pass `--end-month YYYY-MM` to both commands to explicitly request a different twelve-month window.
 
 The download command keeps the source ZIP files under `data/trips/` and logs their sizes and SHA-256 digests. The import command uses those files offline and fails if an archive is missing or invalid. It logs its progress and counts, validates the source rows, and uses Polars to write `data/trips.parquet`, sorted by ride ID.
 
-The import compares station IDs numerically only when two rows share a ride ID and allows latitude differences up to 0.000000000001 degrees. It keeps one row for equivalent copies, preferring the archive for the month the ride started. Conflicting copies stop the build. Trips starting outside the requested months are retained. Filter by local start time when analyzing the period.
+The import compares station IDs numerically only when two rows share a ride ID and allows latitude differences up to 0.000000000001 degrees. It keeps one row for equivalent copies, preferring the archive for the month the ride started. Conflicting copies stop the build. The output retains rides that start within the requested months. A ride starting before the end of April and ending in May belongs to April.
 
 Before publishing, the import reads the staged Parquet back in batches and verifies the schema, nonempty and unique ride IDs, row counts per archive, and coverage of the requested start months. It replaces the output atomically after these checks pass.
 
@@ -48,7 +48,7 @@ Open the dashboard in your browser. The browser needs internet access to load th
 
 At startup, `serve` reads the prepared Parquet file once with Polars. The Dash callback closes over that DataFrame and keeps the aggregates in server memory. Changing a filter reaggregates the matching rows in memory and sends the updated figures and summary metrics to the browser. Each server process loads its own copy. Run `prepare` again after rebuilding the trip Parquet file or changing the analysis period, then restart `serve` to load the new aggregates.
 
-The default window covers December 2025 through November 2026. Override `--end-month YYYY-MM` to use the twelve months through a different end month. Pass both `--start-month YYYY-MM` and `--end-month YYYY-MM` for an explicit inclusive window. Preparation reads the start timestamp and coordinates from the trip Parquet file and requires at least one trip start in every requested month. Existing dashboard aggregates with separate endpoint data can still be served using their start records.
+The default window covers May 2025 through April 2026. Override `--end-month YYYY-MM` to use the twelve months through a different end month. Pass both `--start-month YYYY-MM` and `--end-month YYYY-MM` for an explicit inclusive window. Preparation reads the start timestamp and coordinates from the trip Parquet file and requires at least one trip start in every requested month. Existing dashboard aggregates with separate endpoint data can still be served using their start records.
 
 An empty month selection includes all covered months. Each trip is counted by its start month and hour in New York local time. For example, 18:00–19:00 includes trips starting at or after 18:00 and before 19:00. A trip from 17:59 to 18:30 counts in the 17:00–18:00 window. The headline, hourly chart, and monthly chart show trip counts for the selected filters.
 
@@ -89,8 +89,8 @@ Download the NYC Open Data snapshot for the same twelve-month window as the Citi
 .venv/bin/python -m crashes.ingest --data-dir data
 ```
 
-Both commands default to December 2025 through November 2026. To use another window, pass the same `--end-month YYYY-MM` to the Citi Bike and collision commands. The download requests all collision types in the selected window and stores the CSV and its manifest under `data/crashes/`. The manifest records the source URL, retrieval time, end month, byte count, SHA-256 digest, and row count.
+Both commands default to May 2025 through April 2026. To use another window, pass the same `--end-month YYYY-MM` to the Citi Bike and collision commands. The download requests all collision types in the selected window and stores the CSV and its manifest under `data/crashes/`. The manifest records the source URL, retrieval time, end month, byte count, SHA-256 digest, and row count.
 
 The offline import verifies the manifest, the 29 source fields, unique collision IDs, required values, and monthly coverage. `crash_date` is a date, coordinates are floating point, injury and fatality counts are integers, and the remaining fields are text. The date, time, collision ID, and eight injury and fatality counts are required. The other 18 fields retain their source nulls. The importer reads the staged Parquet back and checks the schema and data before atomically replacing `data/crashes.parquet`.
 
-Read `data/trips.parquet` and `data/crashes.parquet` together with Polars. For a comparison by ride start and collision date, apply the same analysis window to both files. The trip file can contain rides starting before the window, and the datasets have no shared event identifier.
+The default trip and NYPD outputs cover May 1, 2025 at 00:00 inclusive through May 1, 2026 at 00:00 exclusive in New York local time. Trips are selected by ride start and collisions by crash date. The Citi Bike operating-report Parquet covers the same twelve report months. These datasets have no shared event identifier.

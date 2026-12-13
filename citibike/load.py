@@ -203,11 +203,14 @@ def _clean_partition(folder: Path, counts: dict[str, int], result: Path) -> int:
     removed = Counter()
     for group in duplicate_rows.partition_by("ride_id", maintain_order=True):
         removed.update(row["source_month"] for row in _check_duplicate(group))
+    duplicate_count = sum(removed.values())
+    cleaned = frame.unique(subset=["ride_id"], keep="first", maintain_order=True)
+    starts_in_window = pl.col("started_at").str.slice(0, 7).is_in(list(counts))
+    removed.update(cleaned.filter(~starts_in_window)["source_month"])
     for month, count in removed.items():
         counts[month] -= count
-    cleaned = frame.unique(subset=["ride_id"], keep="first", maintain_order=True)
-    cleaned.select(TRIP_SCHEMA.names()).write_parquet(result, compression="zstd")
-    return sum(removed.values())
+    cleaned.filter(starts_in_window).select(TRIP_SCHEMA.names()).write_parquet(result, compression="zstd")
+    return duplicate_count
 
 
 def _clean_partitions(folder: Path, counts: dict[str, int]) -> list[Path]:

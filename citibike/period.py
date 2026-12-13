@@ -1,8 +1,8 @@
-"""Calendar window for the trip archives."""
+"""Calendar window for the analysis datasets."""
 
 from datetime import date
 
-DEFAULT_END_MONTH = "2026-11"
+DEFAULT_END_MONTH = "2026-04"
 MONTH_COUNT = 12
 
 

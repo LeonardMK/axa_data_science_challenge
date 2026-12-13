@@ -3,7 +3,7 @@ import pytest
 
 from citibike.dashboard_data import DASHBOARD_SCHEMA, prepare_dashboard_data
 from citibike.load import TRIP_SCHEMA
-from citibike.period import months_ending
+from citibike.period import DEFAULT_END_MONTH, months_ending
 
 
 def _write_trip_source(path, rides):
@@ -106,7 +106,7 @@ def _write_months(path, months):
 
 
 def test_counts_every_month_in_the_default_calendar_window(tmp_path):
-    end_month = "2026-11"
+    end_month = DEFAULT_END_MONTH
     months = months_ending(end_month)
     source = _write_months(tmp_path / "trips.parquet", months)
 
