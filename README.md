@@ -66,6 +66,8 @@ uv run --locked --no-dev --extra dashboard python -m citibike.dashboard_cli serv
 
 The collision file must cover all displayed dashboard months. A collision counts once when any of its five vehicle fields matches an approved bicycle or e-bike label. Matching uses the full label after trimming it and ignoring case. Pedicabs do not qualify as bicycles. A collision involving a pedicab and an E-Bike qualifies through the E-Bike.
 
+Crashes use the same 0.005° × 0.005° grid as trip starts. Points on grid lines go to the cell to the north or east. Each crash marker summarizes its cell and sits at its center.
+
 The time charts compare trip starts with reported crash times in New York local time. Both use the selected months and hours. Toggle the crash markers on the map and select a marker or trip cell to see the crash count and the sums of cyclists injured and killed in that cell. Clearing the selection restores totals for all locations, including crashes without valid map coordinates. The map status reports the number omitted for their coordinates.
 
 The NYPD totals cover reported crashes involving qualifying bicycles across the city. Citi Bike trip starts provide context about bike-share activity. The data sources cannot establish a Citi Bike crash rate.
