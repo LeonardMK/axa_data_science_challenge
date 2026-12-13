@@ -1,0 +1,66 @@
+.annual-nav, .annual-cards > div, .annual-table, .scenario-controls, .decision {
+    background: var(--surface);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+}
+.annual-nav {display: flex; padding: 6px; flex-wrap: wrap; gap: 5px;}
+.annual-nav label, .scenario-controls button {
+    border: none;
+    border-radius: 8px;
+    padding: 11px 18px;
+    color: var(--brand-blue);
+    font: inherit;
+    font-weight: 650;
+    cursor: pointer;
+}
+.annual-nav input {position: absolute; opacity: 0;}
+.annual-nav label:focus-within {outline: 2px solid var(--accent);}
+.annual-nav label:has(:checked), .scenario-controls button {
+    background: var(--brand-blue);
+    color: var(--surface);
+}
+.annual-nav label:hover, .scenario-controls button:hover {background: var(--accent); color: var(--surface);}
+.annual > section > h2 {margin-top: 26px; letter-spacing: -.025em; color: var(--brand-blue);}
+.annual > section > p, #scenario-results p, .scenario-controls p {
+    margin: 10px 0 16px;
+    color: var(--muted);
+    line-height: 1.48;
+    font-size: 15px;
+}
+.annual-cards, .risk-columns, .scenario-grid {
+    display: grid;
+    gap: 16px;
+    grid-template-columns: repeat(4, minmax(0,1fr));
+    margin-block: 16px;
+    font-variant-numeric: tabular-nums;
+}
+.annual-cards > div, .scenario-controls, .decision {padding: 18px;}
+.annual-cards dt {color: var(--muted); font-size: 14px;}
+.annual-cards dd {font: bold clamp(20px,2vw,32px) Georgia,serif; color: var(--brand-blue); margin-top: 6px; overflow-wrap: anywhere;}
+.risk-columns {grid-template-columns: 4fr 5fr; gap: 26px;}
+.scenario-grid {grid-template-columns: minmax(300px,1fr) minmax(0,2.4fr); align-items: start; gap: 24px;}
+.risk-columns section {min-width: 0;}
+.scenario-grid .annual-cards {margin-top: 0; grid-template-columns: repeat(2,minmax(0,1fr));}
+.annual-table {overflow-x: auto;}
+.annual-table table {width: 100%; border-collapse: collapse; text-align: right; font-size: 14px;}
+.annual-table th, .annual-table td {padding: 11px 13px; white-space: nowrap;}
+.annual-table th {color: var(--brand-blue);}
+.annual-table tr > :first-child {text-align: left;}
+.annual-table td {border-top: 1px solid var(--border);}
+.annual-table meter {width: 100%; min-width: 60px;}
+.annual-table meter::-webkit-meter-optimum-value {background: var(--accent);}
+.scenario-controls summary {cursor: pointer; color: var(--brand-blue); font-weight: bold; padding-block: 15px;}
+.scenario-controls button {margin-top: 15px;}
+.scenario-field {display: grid; grid-template-columns: 1fr 100px; gap: 10px; align-items: center; margin-block: 12px; font-size: 14px;}
+.scenario-field input {min-width: 0; width: 100%; padding: 9px; border: 1px solid var(--border); border-radius: 6px; font: inherit; color: var(--ink);}
+#scenario-results .decision {border-left: 4px solid var(--accent); color: var(--brand-blue); font-weight: 600;}
+#scenario-results [role=alert] {color: var(--crash-series);}
+@media (max-width: 1050px) {
+    .risk-columns, .scenario-grid {grid-template-columns: minmax(0,1fr);}
+    .annual-cards {grid-template-columns: repeat(2,minmax(0,1fr));}
+}
+@media (max-width: 550px) {
+    .annual-nav label {font-size: 13px; padding: 8px;}
+    .annual-cards {gap: 8px;}
+    .annual-cards > div {padding: 12px;}
+}

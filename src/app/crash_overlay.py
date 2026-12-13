@@ -30,14 +30,26 @@ CRASH_FIELDS = (
     "number_of_cyclist_killed",
     *VEHICLE_FIELDS,
 )
+OUTCOME_FIELDS = ("number_of_persons_injured", "number_of_persons_killed")
 CELL_KEYS = ("lat", "lon")
 
 
 def load_crashes(path: Path) -> pl.DataFrame:
+    return _load_fields(path, CRASH_FIELDS)
+
+
+def load_insurance_crashes(path: Path) -> pl.DataFrame:
+    crashes = _load_fields(path, (*CRASH_FIELDS, *OUTCOME_FIELDS))
+    if any(crashes.select(*OUTCOME_FIELDS).null_count().row(0)):
+        raise ValueError("Missing NYPD injury or fatality counts.")
+    return crashes
+
+
+def _load_fields(path: Path, fields: tuple[str, ...]) -> pl.DataFrame:
     try:
         crashes = pl.read_parquet(
             path,
-            columns=CRASH_FIELDS,
+            columns=fields,
             glob=False,
             hive_partitioning=False,
             use_pyarrow=False,
@@ -46,9 +58,7 @@ def load_crashes(path: Path) -> pl.DataFrame:
         raise ValueError(
             f"Cannot read collision data {path}. Run the NYPD import first."
         ) from error
-    if crashes.schema != pl.Schema(
-        {field: CRASH_SCHEMA[field] for field in CRASH_FIELDS}
-    ):
+    if crashes.schema != pl.Schema({field: CRASH_SCHEMA[field] for field in fields}):
         raise ValueError(
             f"Unexpected collision column types in {path}. Run the NYPD import first."
         )
@@ -68,10 +78,23 @@ def prepare_crashes(crashes: pl.DataFrame, months: list[str]) -> pl.DataFrame:
         pl.col(field).str.strip_chars().str.to_lowercase().is_in(BICYCLE_TYPES)
         for field in VEHICLE_FIELDS
     )
+    measures = []
+    if set(OUTCOME_FIELDS).issubset(crashes.columns):
+        measures = [
+            pl.col(OUTCOME_FIELDS[0]).alias("injuries"),
+            pl.col(OUTCOME_FIELDS[1]).alias("fatalities"),
+            pl.sum_horizontal(
+                [
+                    pl.col(field).fill_null("").str.strip_chars().ne("").cast(pl.UInt8)
+                    for field in VEHICLE_FIELDS
+                ]
+            ).alias("vehicles"),
+        ]
     return (
         dated.filter(pl.col("month").is_in(months) & bicycle_type)
         .unique(subset="collision_id", keep="first", maintain_order=True)
         .select(
+            *measures,
             "month",
             pl.col("crash_time")
             .str.strip_chars()

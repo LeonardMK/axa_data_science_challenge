@@ -277,7 +277,7 @@ def _layout(
     initial_map: tuple,
     initial_overview: tuple,
 ) -> html.Main:
-    hourly, monthly, total, summary, hour_selection = initial_overview
+    explorer = _explorer(calendar, initial_map, initial_overview)
     return html.Main(
         [
             html.Header(
@@ -296,48 +296,53 @@ def _layout(
                 ],
                 className="page-header",
             ),
+            explorer,
+        ]
+    )
+
+
+def _explorer(calendar, initial_map, initial_overview):
+    hourly, monthly, total, summary, hour_selection = initial_overview
+    return html.Div(
+        [
+            _filters(calendar, hour_selection),
             html.Div(
                 [
-                    _filters(calendar, hour_selection),
-                    html.Div(
+                    html.Dl(
                         [
-                            html.Dl(
-                                [
-                                    _metric("Total trips", "total-trips", total),
-                                ],
-                                className="metrics",
-                            ),
-                            html.P(summary, id="selection-summary", role="status"),
+                            _metric("Total trips", "total-trips", total),
                         ],
-                        className="overview",
+                        className="metrics",
                     ),
+                    html.P(summary, id="selection-summary", role="status"),
+                ],
+                className="overview",
+            ),
+            html.Div(
+                [
+                    _map_panel(*initial_map),
                     html.Div(
                         [
-                            _map_panel(*initial_map),
-                            html.Div(
-                                [
-                                    _chart_panel(
-                                        "Trips and crashes by local hour",
-                                        "Trip start time and reported crash time.",
-                                        "hour-profile",
-                                        hourly,
-                                    ),
-                                    _chart_panel(
-                                        "Trips and crashes by month",
-                                        "Trip starts and reported crashes in the selected hours.",
-                                        "month-profile",
-                                        monthly,
-                                    ),
-                                ],
-                                className="temporal-panels",
+                            _chart_panel(
+                                "Trips and crashes by local hour",
+                                "Trip start time and reported crash time.",
+                                "hour-profile",
+                                hourly,
+                            ),
+                            _chart_panel(
+                                "Trips and crashes by month",
+                                "Trip starts and reported crashes in the selected hours.",
+                                "month-profile",
+                                monthly,
                             ),
                         ],
-                        className="analysis-grid",
+                        className="temporal-panels",
                     ),
                 ],
-                className="page-width page-body",
+                className="analysis-grid",
             ),
-        ]
+        ],
+        className="page-width page-body",
     )
 
 
@@ -417,7 +422,7 @@ def _register_map(app, data, calendar, limits, crashes):
         )
 
 
-def create_app(data: pl.DataFrame, collisions: pl.DataFrame) -> Dash:
+def create_app(data: pl.DataFrame, collisions: pl.DataFrame, report_path: Path | None = None) -> Dash:
     """Create the dashboard from the trip aggregates and NYPD collisions."""
     calendar = _calendar(data)
     limits = color_limits(data, calendar)
@@ -431,7 +436,7 @@ def create_app(data: pl.DataFrame, collisions: pl.DataFrame) -> Dash:
     app.index_string = app.index_string.replace(
         "{%css%}", "{%css%}\n" + palette_style(), 1
     )
-    app.layout = _layout(
+    panels = (
         calendar,
         _map_view(
             data,
@@ -449,5 +454,12 @@ def create_app(data: pl.DataFrame, collisions: pl.DataFrame) -> Dash:
         filtered = _filter_time(crashes, selected, hours)
         return _overview_view(trips, selected, hours, filtered)
 
+    if report_path is not None:
+        from .evidence import load_reports
+        from .insurance import integrate
+        reports = load_reports(report_path, calendar["month"].to_list())
+        integrate(app, data, crashes, reports, _explorer(*panels))
+    else:
+        app.layout = _layout(*panels)
     _register_map(app, data, calendar, limits, crashes)
     return app

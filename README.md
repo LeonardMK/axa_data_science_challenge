@@ -39,6 +39,16 @@ uv run python -m src.operating_reports --data-dir data
 
 The export writes `data/operating_reports/monthly_operating_metrics.parquet`. It requires one row per report month and retains the CSV columns and values, including the source PDF, page numbers, and reported zeroes. Counts, distance in miles, and page numbers are stored as integers. The export validates the staged Parquet against the CSV before publishing it.
 
+## Explore insurance scenarios
+
+The [six work packages and acceptance criteria](PLAN.md) cover a fictional annual membership add-on. With all three Parquet files ready, use the normal dashboard command below. The app looks for `operating_reports/monthly_operating_metrics.parquet` beside the dashboard file. Use `serve --reports PATH` to specify another location. Missing automatic reports preserve the original explorer. Explicitly requested reports must exist. Supplied reports must cover the same twelve months as the dashboard.
+
+- **Portfolio Overview** separates operator totals from trip-start data. Member trips divided by the average monthly membership stock approximate annual usage. These counts cannot identify unique members. Explorer filters affect only the map and its associated charts and counts.
+- **Risk Analysis** divides documented reports by reported trips. It applies the outcome shares of unique NYPD bicycle collisions to the annual report count. The local comparison uses mapped cells with any trip start over the full year, without weighting by volume. Start cells approximate activity, with no route data. Fatalities take precedence over injuries. The last two descriptive indicators overlap the four pricing categories. A marginal Wilson interval for each share, multiplied by the fixed report count, assumes independent events with a common probability. It cannot account for selection, reporting or transfer bias. Police data may omit solo crashes.
+- **Insurance Simulator** uses documentation by Citi Bike as the starting point. NYPD inclusion does not determine coverage. Relative usage, relative per-trip risk and reporting uplift multiply the expected reports per policy. The baseline assumes equal reporting rates across riders. In each category, the share times the assumed payout probability times mean combined payment contributes to expected cost per report. The initial 50% probabilities, payment amounts, prices and costs are examples only. Neither dataset identifies actual liability, insured claims, repair costs or payments.
+
+At the proposed price, annual result equals expected policies times net contribution per policy less fixed costs. Net contribution deducts commission, expected loss and administration. The required price adds risk loading on expected loss and allocated fixed costs to loss and administration, then divides by one minus commission and target margin. Rates use decimal fractions in the formula. Figures are displayed rounded. Operating break-even uses the smallest positive whole policy count covering fixed costs for positive contribution. Sensitivities vary one input at a time by 20% in both directions. These scenarios do not constitute an insurance quote.
+
 ## Explore trip activity
 
 If `data/dashboard.parquet` and `data/crashes.parquet` are ready, start the dashboard from the repository root.

@@ -1,0 +1,225 @@
+from datetime import date
+
+import polars as pl
+import pytest
+
+from src.app.crash_overlay import CRASH_FIELDS, OUTCOME_FIELDS, load_insurance_crashes
+from src.app.dashboard import create_app
+from src.app.data import DASHBOARD_SCHEMA
+from src.app.evidence import CITY, LOCAL, load_reports, outcomes, populations, portfolio
+from src.app.insurance import break_even, comparison, results
+from src.app.pricing import DEFAULTS, economics
+from src.crashes.schema import CRASH_SCHEMA
+from src.operating_reports import REPORT_SCHEMA
+from src.periods import months_ending
+
+MONTHS = list(months_ending("2026-04"))
+
+
+@pytest.fixture
+def reports(tmp_path):
+    path = tmp_path / "metrics.parquet"
+    rows = [
+        (
+            month,
+            int(i == 0),
+            1000 if i == 0 else 9000,
+            500,
+            500 if i == 0 else 8500,
+            90 if i % 2 else 110,
+            1,
+            "report.pdf",
+            3,
+            4,
+        )
+        for i, month in enumerate(MONTHS)
+    ]
+    pl.DataFrame(rows, schema=REPORT_SCHEMA, orient="row").write_parquet(path)
+    return path
+
+
+def test_reports_use_stock_mean_and_volume_weighted_rate(reports):
+    monthly = load_reports(reports, MONTHS)
+    assert monthly["rate"].to_list() == [1000] + [0] * 11
+    assert portfolio(monthly).row(0, named=True) == pytest.approx(
+        dict(
+            trips=100000,
+            reports=1,
+            member_trips=6000,
+            members=100,
+            frequency=0.00001,
+            rate=10,
+            usage=60,
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "column,value",
+    [
+        ("report_month", MONTHS[0]),
+        ("reported_trips", 0),
+        ("reported_crashes", -1),
+        ("reported_annual_memberships", 0),
+        ("reported_trips", None),
+    ],
+)
+def test_bad_reports(reports, column, value):
+    pl.read_parquet(reports).with_columns(
+        pl.lit(value, dtype=REPORT_SCHEMA[column]).alias(column)
+    ).write_parquet(reports)
+    with pytest.raises(ValueError):
+        load_reports(reports, MONTHS)
+
+
+def samples():
+    events = pl.DataFrame(
+        dict(
+            injuries=[0, 1, 2, 1],
+            fatalities=[0, 0, 0, 1],
+            cyclists_injured=[0, 1, 1, 0],
+            vehicles=[1, 3, 2, 2],
+            lat=[1, 1, 2, None],
+            lon=[1, 1, 2, None],
+            coordinate_status=["mapped"] * 3 + ["missing"],
+        )
+    )
+    data = events.head(2).with_columns(trip_count=pl.lit(1))
+    return populations(data, events)
+
+
+def test_categories_and_geography():
+    groups = samples()
+    assert groups[CITY]["category"].to_list() == [0, 1, 2, 3]
+    assert groups[LOCAL].height == 2
+    distribution = outcomes(groups[CITY], 100)
+    assert distribution["estimate"].to_list() == [25, 25, 25, 25, 50, 25]
+    assert distribution.item(4, "lower") == pytest.approx(15.0039, abs=0.001)
+    assert distribution.item(4, "upper") == pytest.approx(84.9961, abs=0.001)
+    assert outcomes(groups[CITY], 0)["upper"].sum() == 0
+
+
+def test_empty_sample():
+    distribution = outcomes(samples()[LOCAL].clear(), 100)
+    assert "No matching" in comparison(LOCAL, distribution).children
+    assert results(None, distribution, DEFAULTS).role == "alert"
+
+
+def simulate(**settings):
+    base = pl.DataFrame(dict(members=[100], usage=[100], frequency=[0.001]))
+    distribution = outcomes(samples()[CITY].head(1), 100)
+    values = DEFAULTS | dict(fixed=35, price=20) | settings
+    return economics(base, distribution, values)
+
+
+def test_pricing_identity_and_sensitivity():
+    variants = simulate()
+    row = variants.row(0, named=True)
+    assert row["policies"] == 10
+    assert row["pure"] == 10
+    assert row["claims"] == 0.5
+    assert row["loss_ratio"] == 50
+    assert row["required"] == pytest.approx((10 + 2 + 2 + 3.5) / 0.8)
+    assert row["result"] == 25
+    assert row["minimum"] == 6
+    assert row["threshold"] == 6
+    assert variants.height == 11
+    assert variants.filter(pl.col("scenario") == "Payout size +20%").item(
+        0, "delta"
+    ) == pytest.approx(-20)
+    assert simulate(uplift=100).item(0, "pure") == 20
+    assert simulate(pay0=0).item(0, "losses") == 0
+    assert simulate(adoption=95)["policies"].max() == 100
+
+
+def test_zero_volume_and_unprofitable():
+    row = simulate(adoption=0).row(0, named=True)
+    assert row["required"] is None and row["result"] == -35
+    row = simulate(price=0).row(0, named=True)
+    assert row["loss_ratio"] is None
+    assert "No positive" in break_even(row)
+    assert "Unreachable" in break_even(simulate(fixed=1000).row(0, named=True))
+
+
+@pytest.mark.parametrize(
+    "settings",
+    [
+        dict(price=None),
+        dict(fixed=-1),
+        dict(pay1=101),
+        dict(commission=60, margin=40),
+        dict(risk=1e300, usage_factor=1e300),
+    ],
+)
+def test_invalid_parameters(settings):
+    with pytest.raises(ValueError):
+        simulate(**settings)
+
+
+def test_dashboard_with_reports(tmp_path, reports):
+    trips = pl.DataFrame(
+        [(m, 1, 40.7025, -73.9925, 3, "mapped") for m in MONTHS],
+        schema=DASHBOARD_SCHEMA,
+        orient="row",
+    )
+    schema = {field: CRASH_SCHEMA[field] for field in (*CRASH_FIELDS, *OUTCOME_FIELDS)}
+    rows = [
+        (
+            m,
+            date.fromisoformat(m + "-01"),
+            "01:00",
+            40.702,
+            -73.992,
+            1,
+            0,
+            "Bike",
+            "Car",
+            None,
+            None,
+            None,
+            1,
+            0,
+        )
+        for m in MONTHS
+    ]
+    path = tmp_path / "crashes.parquet"
+    pl.DataFrame(rows, schema=schema, orient="row").write_parquet(path)
+    app = create_app(trips, load_insurance_crashes(path), reports)
+    response = app.server.test_client().get("/_dash-layout")
+    assert response.status_code == 200
+    assert b"Insurance Simulator" in response.data
+
+    def callback(prefix):
+        return next(
+            v["callback"].__wrapped__
+            for k, v in app.callback_map.items()
+            if prefix in k
+        )
+
+    assert callback("portfolio-view")("Insurance Simulator") == (True, True, False)
+    reset = callback("geography.value")(1)
+    assert reset == (CITY, *DEFAULTS.values())
+    calculate = callback("scenario-results")
+    assert calculate(LOCAL, *reset[1:])[0].children
+    assert calculate(CITY, 0, *reset[2:])[1].children.startswith("No policies")
+
+
+@pytest.mark.parametrize("explicit", [True, False])
+def test_report_discovery(tmp_path, explicit):
+    from unittest.mock import patch
+
+    from src.main import main
+
+    path = tmp_path / "operating_reports/monthly_operating_metrics.parquet"
+    path.parent.mkdir()
+    path.touch()
+    args = ["serve", "--data", str(tmp_path / "dashboard.parquet")]
+    if explicit:
+        args.extend(["--reports", str(path)])
+    with (
+        patch("src.main.load_dashboard_data") as trips,
+        patch("src.app.crash_overlay.load_insurance_crashes") as events,
+        patch("src.app.dashboard.create_app") as create,
+    ):
+        main(args)
+    create.assert_called_once_with(trips.return_value, events.return_value, path)
