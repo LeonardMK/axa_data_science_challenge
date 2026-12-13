@@ -16,7 +16,7 @@ SHARE_CAP_QUANTILE = 0.9
 MINIMUM_SHARE_CAP = 0.005
 NYC_CENTER = {"lat": 40.733, "lon": -73.965}
 MAX_CRASH_MARKER_SIZE = 14
-RAMP = ["#effaf2", "#a9dfca", "#60b9a4", "#237f81", "#123856"]
+RAMP = ["#edf0ff", "#c2caff", "#8593ed", "#4a52c9", "#00008f"]
 
 
 def _mapped(data: pl.DataFrame) -> pl.DataFrame:
