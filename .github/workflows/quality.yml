@@ -21,8 +21,8 @@ jobs:
           python-version: "3.13"
       - name: Install development and dashboard dependencies
         run: |
-          python -m venv .venv
-          .venv/bin/python -m pip install -r requirements-dev.txt -r requirements-dashboard.txt
+          python -m pip install uv==0.9.30
+          uv sync --locked --extra dashboard
       - name: Ruff lint
         run: .venv/bin/pre-commit run ruff --all-files
       - name: pytest and coverage
