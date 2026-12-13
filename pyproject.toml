@@ -25,3 +25,7 @@ extend-select = ["I"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+
+[tool.coverage.run]
+source = ["citibike", "crashes", "scripts"]
+data_file = ".pytest_cache/crap.coverage"

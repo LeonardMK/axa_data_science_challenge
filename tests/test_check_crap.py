@@ -46,17 +46,26 @@ def test_function_lines_excludes_nested_function_body():
     assert function_lines(tree.body[0]) == {2, 4}
 
 
-def test_main_loads_coverage_and_checks_source_directories(tmp_path, monkeypatch):
+def test_main_loads_coverage_and_checks_source_directories(tmp_path, monkeypatch, capsys):
     from scripts import check_crap
 
-    path = tmp_path / "covered.py"
-    path.write_text("def answer():\n    return 42\n\nanswer()\n", encoding="utf-8")
+    source = tmp_path / "source"
+    source.mkdir()
+    path = source / "covered.py"
+    path.write_text("def answer():\n    return 42\nanswer()\n", encoding="utf-8")
+    (tmp_path / "test_excluded.py").write_text("def excluded():\n    return 0\n", encoding="utf-8")
     data_file = tmp_path / "coverage.data"
-    coverage = Coverage(data_file=str(data_file), source=[str(tmp_path)])
+    coverage = Coverage(data_file=str(data_file), source=[str(source)])
     with coverage.collect():
         exec(compile(path.read_text(encoding="utf-8"), str(path), "exec"), {})
     coverage.save()
-    monkeypatch.setattr(check_crap, "COVERAGE_DATA", data_file)
-    monkeypatch.setattr(check_crap, "SOURCE_DIRECTORIES", (tmp_path,))
+    (tmp_path / "pyproject.toml").write_text(
+        '[tool.coverage.run]\nsource = ["source"]\ndata_file = "coverage.data"\n',
+        encoding="utf-8",
+    )
+    monkeypatch.chdir(tmp_path)
 
     assert check_crap.main() == 0
+    output = capsys.readouterr().out
+    assert "covered.py" in output
+    assert "test_excluded.py" not in output

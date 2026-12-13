@@ -65,6 +65,25 @@ def test_snapshot_corruption_is_detected(tmp_path):
     assert not (tmp_path / "crashes.parquet").exists()
 
 
+@pytest.mark.parametrize(
+    ("payload", "message"),
+    [
+        ("invalid_header\n", "Unexpected crash CSV header"),
+        (",".join(FIELDS) + "\nshort,row\n", "CSV line 2"),
+    ],
+)
+def test_offline_import_rejects_malformed_snapshot(tmp_path, payload, message):
+    path = make_snapshot(tmp_path)
+    path.write_text(payload, encoding="utf-8")
+    manifest_path = path.with_suffix(".json")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest.update(sha256=hashlib.sha256(path.read_bytes()).hexdigest(), bytes=path.stat().st_size)
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+
+    with pytest.raises(ValueError, match=message):
+        run_import(tmp_path, DEFAULT_END_MONTH)
+
+
 def test_duplicate_collision_id_fails(tmp_path):
     make_snapshot(tmp_path, lambda row: row.__setitem__(23, "1"))
     with pytest.raises(ValueError, match="Duplicate collision_id"):

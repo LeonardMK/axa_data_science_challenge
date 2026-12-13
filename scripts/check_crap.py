@@ -9,8 +9,6 @@ from coverage import Coverage
 from radon.complexity import cc_visit_ast
 
 CRAP_LIMIT = 6
-COVERAGE_DATA = Path(".pytest_cache/crap.coverage")
-SOURCE_DIRECTORIES = (Path("citibike"), Path("scripts"))
 FUNCTION_NODES = (ast.FunctionDef, ast.AsyncFunctionDef)
 
 
@@ -55,9 +53,10 @@ def check_scores(coverage, paths):
 
 
 def main():
-    coverage = Coverage(data_file=str(COVERAGE_DATA.resolve()))
+    coverage = Coverage()
     coverage.load()
-    paths = (path for directory in SOURCE_DIRECTORIES for path in directory.rglob("*.py"))
+    sources = coverage.get_option("run:source")
+    paths = (path for source in sources for path in Path(source).rglob("*.py"))
     return 0 if check_scores(coverage, paths) else 1
 
 

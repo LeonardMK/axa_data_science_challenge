@@ -33,6 +33,37 @@ def snapshot_url(end_month: str) -> str:
     return f"{URL}?{urlencode(query)}"
 
 
+def _fetch_snapshot(url: str, path: Path) -> tuple[str, int]:
+    digest = hashlib.sha256()
+    size = 0
+    with urlopen(url, timeout=TIMEOUT_SECONDS) as response, path.open("wb") as output:
+        if response.status != 200:
+            raise OSError(f"Unexpected HTTP status: {response.status}")
+        expected = response.headers.get("Content-Length")
+        while chunk := response.read(CHUNK_BYTES):
+            output.write(chunk)
+            digest.update(chunk)
+            size += len(chunk)
+    if expected is not None and size != int(expected):
+        raise ValueError(f"Incomplete download: {size} of {expected} bytes")
+    return digest.hexdigest(), size
+
+
+def _count_snapshot_rows(path: Path) -> int:
+    with path.open(encoding="utf-8-sig", newline="") as source:
+        reader = csv.reader(source, strict=True)
+        if tuple(next(reader)) != FIELDS:
+            raise ValueError("Unexpected crash CSV header")
+        rows = 0
+        for row in reader:
+            if len(row) != len(FIELDS):
+                raise ValueError(f"Invalid crash CSV at line {reader.line_num}")
+            rows += 1
+        if rows >= MAX_ROWS:
+            raise ValueError("Snapshot may be truncated by the API row limit")
+    return rows
+
+
 def download_snapshot(data_dir: Path, end_month: str = DEFAULT_END_MONTH) -> Path:
     url = snapshot_url(end_month)
     cache = data_dir / "crashes"
@@ -40,35 +71,19 @@ def download_snapshot(data_dir: Path, end_month: str = DEFAULT_END_MONTH) -> Pat
     target = cache / "snapshot.csv"
     with TemporaryDirectory(prefix=".download-", dir=cache) as temporary:
         path = Path(temporary) / target.name
-        digest = hashlib.sha256()
-        size = 0
-        with urlopen(url, timeout=TIMEOUT_SECONDS) as response, path.open("wb") as output:
-            if response.status != 200:
-                raise OSError(f"Unexpected HTTP status: {response.status}")
-            expected = response.headers.get("Content-Length")
-            while chunk := response.read(CHUNK_BYTES):
-                output.write(chunk)
-                digest.update(chunk)
-                size += len(chunk)
-        if expected is not None and size != int(expected):
-            raise ValueError(f"Incomplete download: {size} of {expected} bytes")
-        with path.open(encoding="utf-8-sig", newline="") as source:
-            reader = csv.reader(source, strict=True)
-            if tuple(next(reader)) != FIELDS:
-                raise ValueError("Unexpected crash CSV header")
-            rows = 0
-            for row in reader:
-                if len(row) != len(FIELDS):
-                    raise ValueError(f"Invalid crash CSV at line {reader.line_num}")
-                rows += 1
-            if rows >= MAX_ROWS:
-                raise ValueError("Snapshot may be truncated by the API row limit")
-        manifest = {"url": url, "retrieved_at": datetime.now(timezone.utc).isoformat(),
-                    "bytes": size, "sha256": digest.hexdigest(), "end_month": end_month,
-                    "rows": rows}
+        digest, size = _fetch_snapshot(url, path)
+        rows = _count_snapshot_rows(path)
+        manifest = {
+            "url": url,
+            "retrieved_at": datetime.now(timezone.utc).isoformat(),
+            "bytes": size,
+            "sha256": digest,
+            "end_month": end_month,
+            "rows": rows,
+        }
         path.replace(target)
         (cache / "snapshot.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-    logging.info("Downloaded %s bytes, SHA-256 %s", size, digest.hexdigest())
+    logging.info("Downloaded %s bytes, SHA-256 %s", size, digest)
     return target
 
 
