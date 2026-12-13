@@ -207,17 +207,6 @@ def _crash_markers(cells: pl.DataFrame) -> go.Scattermap:
     )
 
 
-def _selected_outline(center: list[float]) -> go.Scattermap:
-    points = _cell_feature(*center)["geometry"]["coordinates"][0]
-    return go.Scattermap(
-        mode="lines",
-        lon=[lon for lon, _ in points],
-        lat=[lat for _, lat in points],
-        line={"color": COLORS["selection-outline"], "width": 3},
-        hoverinfo="skip",
-    )
-
-
 def _has_crash_markers(crashes: pl.DataFrame | None) -> bool:
     return crashes is not None and not crashes.is_empty()
 
@@ -229,15 +218,12 @@ def map_figure(
     metric: str,
     *,
     crashes: pl.DataFrame | None = None,
-    selected_cell: list[float] | None = None,
 ) -> go.Figure:
     cells = _map_cells(trips, days)
     trace = _grid(cells, metric, limits[metric])
     figure = go.Figure(data=[trace])
     if _has_crash_markers(crashes):
         figure.add_trace(_crash_markers(crashes))
-    if selected_cell is not None:
-        figure.add_trace(_selected_outline(selected_cell))
     figure.update_layout(
         map={
             "style": "carto-positron",

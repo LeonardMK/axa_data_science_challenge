@@ -5,17 +5,11 @@ from pathlib import Path
 
 import plotly.graph_objects as go
 import polars as pl
-from dash import Dash, Input, Output, ctx, dcc, html, no_update
+from dash import Dash, Input, Output, dcc, html
 
 from .brand import COLORS, palette_style
 from .charts import hour_figure, month_figure
-from .crash_overlay import (
-    CRASH_LABELS,
-    CRASH_MEASURES,
-    crash_cells,
-    crash_totals,
-    prepare_crashes,
-)
+from .crash_overlay import CRASH_LABELS, crash_cells, prepare_crashes
 from .map import DEFAULT_METRIC, METRIC_LABELS, color_limits, map_figure
 
 APP_NAME = "Bike Share Cover"
@@ -206,61 +200,7 @@ def _graph(
     )
 
 
-def _crash_details_values(
-    crashes: pl.DataFrame, selected_cell: list[float] | None
-) -> tuple:
-    if selected_cell is None:
-        return (
-            *crash_totals(crashes),
-            "All locations in the current time selection",
-            True,
-        )
-    lat, lon = selected_cell
-    cell = crashes.filter((pl.col("lat") == lat) & (pl.col("lon") == lon))
-    return (*crash_totals(cell), f"Selected cell at {lat:.4f}, {lon:.4f}", False)
-
-
-def _crash_details(crashes: pl.DataFrame) -> html.Section:
-    *counts, scope, clear_disabled = _crash_details_values(crashes, None)
-    return html.Section(
-        [
-            dcc.Store(id="selected-crash-cell", storage_type="memory"),
-            html.H3("Crash details", id="crash-details-heading"),
-            html.P(scope, id="crash-scope", role="status"),
-            html.Dl(
-                [
-                    _metric(label, measure, count)
-                    for label, measure, count in zip(
-                        CRASH_LABELS, CRASH_MEASURES, counts, strict=True
-                    )
-                ],
-                className="metrics",
-                **{"aria-live": "polite"},
-            ),
-            html.Button(
-                "Clear map selection",
-                id="clear-crash-cell",
-                type="button",
-                disabled=clear_disabled,
-            ),
-        ],
-        className="crash-details",
-        **{"aria-labelledby": "crash-details-heading"},
-    )
-
-
-def _crash_layer_control() -> dcc.Checklist:
-    return dcc.Checklist(
-        id="show-crashes",
-        options=[{"label": "Show cyclist-involved crashes", "value": "crashes"}],
-        value=["crashes"],
-        className="crash-layer-control",
-    )
-
-
-def _map_panel(
-    figure: go.Figure, description: str, legend: list, crashes: pl.DataFrame
-) -> html.Section:
+def _map_panel(figure: go.Figure, description: str, legend: list) -> html.Section:
     return html.Section(
         [
             html.Div(
@@ -290,13 +230,12 @@ def _map_panel(
                         ],
                         className="filter-control map-metric-control",
                     ),
-                    _crash_layer_control(),
                     html.P(
                         "Each trip appears in the cell where it started. "
                         "NYC map bounds are fixed at every zoom level."
                     ),
                     html.P(
-                        "Circle size shows crash count. Zoom in to distinguish nearby cells and select one for crash details."
+                        "Circle size shows crash count. Hover over a marker to see crash counts and cyclist injuries and fatalities."
                     ),
                     html.P(description, id="map-description", role="status"),
                 ],
@@ -310,7 +249,6 @@ def _map_panel(
                 **{"aria-label": "Map legend"},
             ),
             _graph("trip-map", figure, "map-graph", scroll_zoom=True),
-            _crash_details(crashes),
         ],
         className="panel map-panel",
         **{"aria-labelledby": "map-heading"},
@@ -338,7 +276,6 @@ def _layout(
     calendar: pl.DataFrame,
     initial_map: tuple,
     initial_overview: tuple,
-    crashes: pl.DataFrame,
 ) -> html.Main:
     hourly, monthly, total, summary, hour_selection = initial_overview
     return html.Main(
@@ -376,7 +313,7 @@ def _layout(
                     ),
                     html.Div(
                         [
-                            _map_panel(*initial_map, crashes),
+                            _map_panel(*initial_map),
                             html.Div(
                                 [
                                     _chart_panel(
@@ -404,13 +341,13 @@ def _layout(
     )
 
 
-def _map_legend(figure: go.Figure, show_crashes: bool) -> list:
+def _map_legend(figure: go.Figure) -> list:
     trip_trace = figure.data[0]
     scale = trip_trace.colorbar
     gradient = ", ".join(
         f"{color} {offset:.2%}" for offset, color in trip_trace.colorscale
     )
-    entries = [
+    return [
         html.Div(
             [
                 html.Span(scale.title.text, className="map-legend-label"),
@@ -431,22 +368,18 @@ def _map_legend(figure: go.Figure, show_crashes: bool) -> list:
             ],
             className="map-legend-scale",
         ),
+        html.Div(
+            [
+                html.Span(
+                    className="map-legend-dot",
+                    style={"backgroundColor": COLORS["crash-series"]},
+                    **{"aria-hidden": "true"},
+                ),
+                CRASH_LABELS[0],
+            ],
+            className="map-legend-crashes",
+        ),
     ]
-    if show_crashes:
-        entries.append(
-            html.Div(
-                [
-                    html.Span(
-                        className="map-legend-dot",
-                        style={"backgroundColor": COLORS["crash-series"]},
-                        **{"aria-hidden": "true"},
-                    ),
-                    CRASH_LABELS[0],
-                ],
-                className="map-legend-crashes",
-            )
-        )
-    return entries
 
 
 def _map_view(
@@ -455,60 +388,14 @@ def _map_view(
     limits: dict[str, float],
     metric: str,
     crashes: pl.DataFrame,
-    *,
-    show_crashes: bool,
-    selected_cell: list[float] | None,
 ) -> tuple:
     description = _unmapped_description(trips)
     unmapped = crashes.filter(pl.col("coordinate_status") != "mapped").height
     description += f" Crashes omitted from the map for invalid or missing coordinates: {unmapped:,}."
-    cells = crash_cells(crashes) if show_crashes else None
-    figure = map_figure(
-        trips, days, limits, metric, crashes=cells, selected_cell=selected_cell
-    )
-    legend = _map_legend(figure, show_crashes)
+    figure = map_figure(trips, days, limits, metric, crashes=crash_cells(crashes))
+    legend = _map_legend(figure)
     figure.data[0].showscale = False
     return figure, description, legend
-
-
-def _click_cell(click: dict | None) -> list[float] | None:
-    match (click or {}).get("points"):
-        case [{"location": str(location)}, *_]:
-            return [float(value) for value in location.split(",")]
-        case [{"lat": lat, "lon": lon}, *_]:
-            return [lat, lon]
-        case _:
-            return None
-
-
-def _register_crash_details(
-    app: Dash, crashes: pl.DataFrame, calendar: pl.DataFrame
-) -> None:
-    @app.callback(
-        Output("selected-crash-cell", "data"),
-        Input("trip-map", "clickData"),
-        Input("clear-crash-cell", "n_clicks"),
-        prevent_initial_call=True,
-    )
-    def select_cell(click: dict | None, _clear: int | None):
-        if ctx.triggered_id == "clear-crash-cell":
-            return None
-        cell = _click_cell(click)
-        return cell if cell is not None else no_update
-
-    @app.callback(
-        *(Output(measure, "children") for measure in CRASH_MEASURES),
-        Output("crash-scope", "children"),
-        Output("clear-crash-cell", "disabled"),
-        *FILTER_INPUTS,
-        Input("selected-crash-cell", "data"),
-        prevent_initial_call=True,
-    )
-    def redraw_details(
-        months: list[str] | None, hours: Sequence[int], cell: list[float] | None
-    ):
-        filtered, _ = _filtered_scope(crashes, calendar, months, hours)
-        return _crash_details_values(filtered, cell)
 
 
 def _register_map(app, data, calendar, limits, crashes):
@@ -516,11 +403,9 @@ def _register_map(app, data, calendar, limits, crashes):
         *MAP_OUTPUTS,
         *FILTER_INPUTS,
         Input("map-metric", "value"),
-        Input("show-crashes", "value"),
-        Input("selected-crash-cell", "data"),
         prevent_initial_call=True,
     )
-    def redraw_map(months, hours, metric, layers, cell):
+    def redraw_map(months, hours, metric):
         trips, selected = _filtered_scope(data, calendar, months, hours)
         filtered = _filter_time(crashes, selected, hours)
         return _map_view(
@@ -529,8 +414,6 @@ def _register_map(app, data, calendar, limits, crashes):
             limits,
             metric,
             filtered,
-            show_crashes="crashes" in (layers or []),
-            selected_cell=cell,
         )
 
 
@@ -556,11 +439,8 @@ def create_app(data: pl.DataFrame, collisions: pl.DataFrame) -> Dash:
             limits,
             DEFAULT_METRIC,
             crashes,
-            show_crashes=True,
-            selected_cell=None,
         ),
         _overview_view(data, calendar, ALL_HOURS, crashes),
-        crashes,
     )
 
     @app.callback(*OVERVIEW_OUTPUTS, *FILTER_INPUTS, prevent_initial_call=True)
@@ -570,5 +450,4 @@ def create_app(data: pl.DataFrame, collisions: pl.DataFrame) -> Dash:
         return _overview_view(trips, selected, hours, filtered)
 
     _register_map(app, data, calendar, limits, crashes)
-    _register_crash_details(app, crashes, calendar)
     return app

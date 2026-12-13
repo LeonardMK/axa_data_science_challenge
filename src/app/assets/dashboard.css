@@ -250,27 +250,6 @@ dd {
     }
 }
 
-.crash-layer-control label {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-}
-
-.crash-details {
-  display: grid;
-  gap: 0.65rem;
-  padding: 1rem;
-}
-
-.crash-details h3,
-.crash-details p {
-  margin: 0;
-}
-
-.crash-details button {
-  justify-self: start;
-}
-
 .map-legend {
     display: flex;
     flex-wrap: wrap;

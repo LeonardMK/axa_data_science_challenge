@@ -4,7 +4,7 @@ import polars as pl
 import pytest
 
 from src.app.brand import COLORS, TRIP_RAMP
-from src.app.crash_overlay import CRASH_FIELDS, CRASH_MEASURES
+from src.app.crash_overlay import CRASH_FIELDS
 from src.app.dashboard import create_app
 from src.app.data import DASHBOARD_SCHEMA
 from src.crashes.schema import CRASH_SCHEMA
@@ -43,23 +43,18 @@ def post_callback(app, outputs, inputs, changed):
     output_list = [{"id": key, "property": prop} for key, prop in outputs.items()]
     callback_keys = [f"{key}.{prop}" for key, prop in outputs.items()]
     input_props = [
-        {"id": key, "property": prop, "value": value}
-        for key, prop, value in (
-            (*key, value) if isinstance(key, tuple) else (key, "value", value)
-            for key, value in inputs.items()
-        )
+        {"id": key, "property": "value", "value": value}
+        for key, value in inputs.items()
     ]
     with app.server.test_client() as client:
         response = client.post(
             "/_dash-update-component",
             json={
-                "output": ".." + "...".join(callback_keys) + ".."
-                if len(callback_keys) > 1
-                else callback_keys[0],
-                "outputs": output_list if len(output_list) > 1 else output_list[0],
+                "output": ".." + "...".join(callback_keys) + "..",
+                "outputs": output_list,
                 "inputs": input_props,
                 "state": [],
-                "changedPropIds": [changed if "." in changed else f"{changed}.value"],
+                "changedPropIds": [f"{changed}.value"],
             },
         )
     assert response.status_code == 200
@@ -78,8 +73,6 @@ def redraw_map(app, months, hours, metric):
             "month-filter": months,
             "hour-filter": hours,
             "map-metric": metric,
-            "show-crashes": [],
-            "selected-crash-cell": None,
         },
         "map-metric",
     )
@@ -116,8 +109,11 @@ def test_dashboard_layout_and_styles_are_served(app):
         assert layout.status_code == 200
         assert b"Bike Share Cover" in layout.data
         assert b"Trips and crashes by local hour" in layout.data
-        assert b"Show cyclist-involved crashes" in layout.data
-        assert b"Crash details" in layout.data
+        assert b"Cyclist-involved crashes" in layout.data
+        assert b"scattermap" in layout.data
+        assert b"show-crashes" not in layout.data
+        assert b"crash-details" not in layout.data
+        assert b"clear-crash-cell" not in layout.data
         assert b"carto-positron" in layout.data
         assert b"Share of mapped trips" in layout.data
         assert b"24:00 excluded" in layout.data
@@ -146,7 +142,7 @@ def test_half_open_start_time_filter_counts_trips_in_all_views(app):
         "Crashes omitted from the map for invalid or missing coordinates: 2."
     )
 
-    (trace,) = result["trip-map"]["figure"]["data"]
+    trace = result["trip-map"]["figure"]["data"][0]
     assert trace["locations"] == ["40.7425,-73.9875", "40.7425,-73.9825"]
     first_cell, second_cell = trace["customdata"]
     assert first_cell == pytest.approx([15, 15 / 31, 15 / 20])
@@ -214,13 +210,14 @@ def test_trips_without_start_coordinates_still_count_in_charts(app):
 def test_color_metric_changes_preserve_map_geometry_and_hover_counts(app):
     share = redraw_map(app, [JAN], [18, 19], "trip_share")["trip-map"]["figure"]
     count = redraw_map(app, [JAN], [18, 19], "trip_count")["trip-map"]["figure"]
-    (share_trace,) = share["data"]
-    (count_trace,) = count["data"]
+    share_trace, share_crashes = share["data"]
+    count_trace, count_crashes = count["data"]
 
     assert share_trace["type"] == count_trace["type"] == "choroplethmap"
     assert share_trace["geojson"] == count_trace["geojson"]
     assert share_trace["z"] != count_trace["z"]
     assert share_trace["customdata"] == count_trace["customdata"]
+    assert share_crashes == count_crashes
     assert share["layout"]["map"]["uirevision"] == count["layout"]["map"]["uirevision"]
 
 
@@ -379,115 +376,24 @@ def test_crash_charts_share_trip_filters_and_count_collisions_once(trips, collis
     assert annual["month-profile"]["figure"]["data"][1]["y"] == [4, 1]
 
 
-def test_crash_layer_toggles_and_maps_cells_without_trip_starts(trips, collisions):
-    app = create_app(trips, collisions)
-    outputs = {
-        "trip-map": "figure",
-        "map-description": "children",
-        "map-legend": "children",
-    }
-    inputs = {
-        "month-filter": [JAN],
-        "hour-filter": [18, 19],
-        "map-metric": "trip_count",
-        "show-crashes": ["crashes"],
-        ("selected-crash-cell", "data"): None,
-    }
-    shown = post_callback(app, outputs, inputs, "show-crashes")
-    hidden = post_callback(app, outputs, {**inputs, "show-crashes": []}, "show-crashes")
-
+def test_crash_layer_maps_filtered_cells_even_without_trip_starts(app):
+    shown = redraw_map(app, [JAN], [18, 19], "trip_count")
     trip_trace, crashes = shown["trip-map"]["figure"]["data"]
     assert [color for _, color in trip_trace["colorscale"]] == TRIP_RAMP
     assert crashes["lat"] == [CELL_A[0], 40.7525]
     assert crashes["lon"] == [CELL_A[1], -73.9925]
     assert crashes["customdata"] == [[1, 2, 0], [1, 0, 1]]
     assert crashes["marker"]["color"] == COLORS["crash-series"]
-    assert hidden["trip-map"]["figure"]["data"] == [trip_trace]
+    assert "cyclists injured" in crashes["hovertemplate"]
+    assert "cyclists killed" in crashes["hovertemplate"]
     shown_legend = shown["map-legend"]["children"]
-    hidden_legend = hidden["map-legend"]["children"]
     assert shown_legend[1]["props"]["children"][1] == "Cyclist-involved crashes"
     dot = shown_legend[1]["props"]["children"][0]
     assert dot["props"]["style"]["backgroundColor"] == COLORS["crash-series"]
-    assert hidden_legend == shown_legend[:1]
     assert trip_trace["showscale"] is False
-    selected = post_callback(
-        app,
-        outputs,
-        {**inputs, ("selected-crash-cell", "data"): list(CELL_A)},
-        "selected-crash-cell.data",
-    )
-    outline = selected["trip-map"]["figure"]["data"][2]
-    assert outline["mode"] == "lines"
-    assert outline["line"]["color"] == COLORS["selection-outline"]
-    assert outline["lat"] == pytest.approx([40.74, 40.74, 40.745, 40.745, 40.74])
     assert "coordinates: 2." in shown["map-description"]["children"]
-
-
-def test_crash_details_select_and_clear_using_map_click(trips, collisions):
-    app = create_app(trips, collisions)
-    cell_key = ("selected-crash-cell", "data")
-    click_output = {cell_key[0]: cell_key[1]}
-    click_inputs = {
-        ("trip-map", "clickData"): {"points": [{"lat": CELL_A[0], "lon": CELL_A[1]}]},
-        ("clear-crash-cell", "n_clicks"): None,
-    }
-    selection = post_callback(app, click_output, click_inputs, "trip-map.clickData")
-    selected = selection[cell_key[0]][cell_key[1]]
-    assert selected == list(CELL_A)
-
-    polygon_click = post_callback(
-        app,
-        click_output,
-        {
-            **click_inputs,
-            ("trip-map", "clickData"): {"points": [{"location": "40.7425,-73.9875"}]},
-        },
-        "trip-map.clickData",
-    )
-    assert polygon_click == selection
-    empty_click = post_callback(
-        app,
-        click_output,
-        {**click_inputs, ("trip-map", "clickData"): None},
-        "trip-map.clickData",
-    )
-    assert empty_click == {}
-
-    details_outputs = {
-        **dict.fromkeys(CRASH_MEASURES, "children"),
-        "crash-scope": "children",
-        "clear-crash-cell": "disabled",
-    }
-    details_inputs = {
-        "month-filter": [JAN],
-        "hour-filter": [18, 19],
-        cell_key: selected,
-    }
-    cell = post_callback(
-        app, details_outputs, details_inputs, "selected-crash-cell.data"
-    )
-    assert [cell[key]["children"] for key in CRASH_MEASURES] == ["1", "2", "0"]
-    assert cell["clear-crash-cell"]["disabled"] is False
-    next_month = post_callback(
-        app, details_outputs, {**details_inputs, "month-filter": [FEB]}, "month-filter"
-    )
-    assert [next_month[key]["children"] for key in CRASH_MEASURES] == ["1", "3", "0"]
-
-    clear = post_callback(
-        app,
-        click_output,
-        {**click_inputs, ("clear-crash-cell", "n_clicks"): 1},
-        "clear-crash-cell.n_clicks",
-    )
-    assert clear[cell_key[0]][cell_key[1]] is None
-    all_cells = post_callback(
-        app,
-        details_outputs,
-        {**details_inputs, cell_key: None},
-        "selected-crash-cell.data",
-    )
-    assert [all_cells[key]["children"] for key in CRASH_MEASURES] == ["4", "3", "1"]
-    assert all_cells["clear-crash-cell"]["disabled"] is True
+    next_month = redraw_map(app, [FEB], [18, 19], "trip_count")
+    assert next_month["trip-map"]["figure"]["data"][1]["customdata"] == [[1, 3, 0]]
 
 
 def test_crash_source_requires_dashboard_month_coverage(trips, collisions):
@@ -526,9 +432,10 @@ def test_crash_parquet_is_checked_by_dashboard_cli(tmp_path, trips, collisions, 
 
 def test_map_legend_tracks_metric_and_stays_visible_when_no_trips_match(app):
     result = redraw_map(app, [JAN], [18, 18], "trip_share")
-    (legend,) = result["map-legend"]["children"]
+    legend, crash_legend = result["map-legend"]["children"]
     label, ramp, ticks = legend["props"]["children"]
     assert label["props"]["children"] == "Share of mapped trips"
     assert ramp["props"]["style"]["background"].startswith("linear-gradient(to right")
     assert ticks["props"]["children"][0]["props"]["children"] == "0%"
     assert ticks["props"]["children"][-1]["props"]["children"].startswith("≥")
+    assert crash_legend["props"]["children"][1] == "Cyclist-involved crashes"
