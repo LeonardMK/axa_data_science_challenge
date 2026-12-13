@@ -1,4 +1,4 @@
-from math import isfinite
+from math import inf, isfinite
 from sys import float_info
 
 import polars as pl
@@ -35,19 +35,31 @@ FIELDS = {**ALLOCATION, **BASIC, **ADVANCED, **COVER, **RETAIL}
 DEFAULTS = {key: spec[1] for key, spec in FIELDS.items()}
 
 
+def field_errors(values):
+    errors = {
+        key: input_error(values[key], limit) for key, (_, _, limit) in FIELDS.items()
+    }
+    if not (errors["commission"] or errors["margin"]):
+        if values["commission"] + values["margin"] >= 100:
+            errors["margin"] = "Commission and margin must total less than 100%."
+    return errors
+
+
+def input_error(value, limit):
+    maximum = inf if limit is None else limit
+    if value is not None and isfinite(value) and 0 <= value <= maximum:
+        return ""
+    return (
+        "Enter a non-negative number."
+        if limit is None
+        else f"Enter a value between 0 and {limit}%."
+    )
+
+
 def validate(values):
-    for key, (title, _, limit) in FIELDS.items():
-        value = values[key]
-        validate_input(title, value, limit)
-    if values["commission"] + values["margin"] >= 100:
-        raise ValueError("Commission and margin must total less than 100%.")
-
-
-def validate_input(title, value, limit):
-    if value is None or not isfinite(value) or value < 0:
-        raise ValueError(f"Enter a non-negative number for {title}.")
-    if limit is not None and value > limit:
-        raise ValueError(f"{title} cannot exceed {limit}.")
+    for key, error in field_errors(values).items():
+        if error:
+            raise ValueError(f"{FIELDS[key][0]}: {error}")
 
 
 DRIVERS = {

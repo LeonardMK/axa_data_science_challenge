@@ -1,4 +1,6 @@
-from dash import Input, Output, dcc, html
+from json import dumps
+
+from dash import Input, Output, ctx, dcc, html, no_update
 
 from .evidence import CITY, outcomes, poisson_rate_interval, populations, portfolio
 from .pricing import (
@@ -10,10 +12,16 @@ from .pricing import (
     FIELDS,
     RETAIL,
     economics,
+    field_errors,
     price_impacts,
 )
 
-VIEWS = ("Portfolio Overview", "Risk Analysis", "Insurance Simulator")
+VIEWS = {
+    "portfolio": "Portfolio Overview",
+    "risk": "Risk Analysis",
+    "pricing": "Insurance Simulator",
+}
+DEFAULT_VIEW = "portfolio"
 
 
 def cards(items):
@@ -139,7 +147,17 @@ def inputs(fields):
     return [
         html.Div(
             [
-                html.Label(label, htmlFor=f"input-{key}"),
+                html.Label(
+                    [
+                        label,
+                        html.Span(
+                            id=f"error-{key}",
+                            className="scenario-error",
+                            **{"aria-live": "polite"},
+                        ),
+                    ],
+                    htmlFor=f"input-{key}",
+                ),
                 dcc.Input(
                     id=f"input-{key}",
                     type="number",
@@ -160,6 +178,7 @@ def controls(scopes):
     return html.Section(
         [
             html.H2("Basic assumptions"),
+            html.P("Results update as you edit."),
             *inputs(BASIC),
             html.Details(
                 [
@@ -216,10 +235,7 @@ def premium(row):
         [
             html.H3("Estimated annual premium per policy"),
             html.Div(money(row["required"]), className="premium-value"),
-            html.Div(price_interval(row)),
-            html.P(
-                "Assumes independent samples of report frequency and NYPD outcomes. The interval holds usage, payments and costs fixed and excludes reporting and transfer bias."
-            ),
+            html.Div(price_interval(row), className="premium-interval"),
         ],
         className="premium",
     )
@@ -320,21 +336,42 @@ def results(base, distribution, values):
             "Enter positive adoption under Advanced assumptions to allocate fixed costs.",
             role="alert",
         )
-    return [premium(row), breakdown(row), sensitivity(scenarios)]
+    return [
+        premium(row),
+        html.P(
+            "Assumes independent samples of report frequency and NYPD outcomes. The interval holds usage, payments and costs fixed and excludes reporting and transfer bias."
+        ),
+        breakdown(row),
+        sensitivity(scenarios),
+    ]
+
+
+def scenario_content(outcome):
+    if isinstance(outcome, html.P):
+        return None, [], outcome.children
+    summary, *details = outcome
+    return summary, details, ""
+
+
+def portfolio_content(base, distribution, values):
+    try:
+        scenarios = economics(base, distribution, values)
+    except ValueError as error:
+        return html.P(str(error), role="alert")
+    return portfolio_results(scenarios)
 
 
 def portfolio_panel(base, distribution):
+    estimates = portfolio_content(base, distribution, DEFAULTS)
     return html.Details(
         [
             html.Summary("Portfolio estimates and break-even"),
             html.P(
-                "Retail price is a sales assumption. It affects portfolio results only."
+                "Retail price is a sales assumption. It affects portfolio results only. Estimates update as you edit."
             ),
             *inputs(RETAIL),
-            html.Div(
-                portfolio_results(economics(base, distribution, DEFAULTS)),
-                id="portfolio-estimates",
-            ),
+            html.P(id="portfolio-feedback", role="status"),
+            html.Div(estimates, id="portfolio-estimates"),
         ],
         className="portfolio-panel",
     )
@@ -349,8 +386,12 @@ def integrate(app, data, crashes, reports, explorer):
     explorer.className = "annual-explorer"
     app.title = "Bike Share Cover | Citi Bike Insurance Analytics"
     period = f"{reports.item(0, 'report_month')} – {reports.item(-1, 'report_month')}"
+    summary_cards, scenario_details, feedback = scenario_content(
+        results(base, distributions[CITY], DEFAULTS)
+    )
     app.layout = html.Main(
         [
+            dcc.Location(id="view-location", refresh="callback-nav"),
             html.Header(
                 html.Div(
                     [
@@ -369,8 +410,11 @@ def integrate(app, data, crashes, reports, explorer):
                 [
                     dcc.RadioItems(
                         id="views",
-                        options=list(VIEWS),
-                        value=VIEWS[0],
+                        options=[
+                            {"label": label, "value": view}
+                            for view, label in VIEWS.items()
+                        ],
+                        value=DEFAULT_VIEW,
                         className="annual-nav",
                     ),
                     html.Section([*summary(base), explorer], id="portfolio-view"),
@@ -387,15 +431,19 @@ def integrate(app, data, crashes, reports, explorer):
                             ),
                             html.Div(
                                 [
+                                    html.Div(summary_cards, id="scenario-summary"),
+                                    html.P(feedback, id="scenario-feedback"),
+                                ],
+                                className="scenario-summary",
+                                role="status",
+                            ),
+                            html.Div(
+                                [
                                     controls(distributions),
                                     html.Div(
                                         [
                                             html.Div(
-                                                results(
-                                                    base, distributions[CITY], DEFAULTS
-                                                ),
-                                                id="scenario-results",
-                                                role="status",
+                                                scenario_details, id="scenario-results"
                                             ),
                                             portfolio_panel(base, distributions[CITY]),
                                         ]
@@ -415,48 +463,90 @@ def integrate(app, data, crashes, reports, explorer):
     register(app, base, distributions)
 
 
+def selection_from_hash(fragment):
+    view = (fragment or "").removeprefix("#")
+    return view if view in VIEWS else DEFAULT_VIEW
+
+
+def scenario_update(base, distribution, values, fields):
+    errors_by_field = field_errors(values)
+    errors = tuple(errors_by_field[key] for key in fields)
+    if any(errors):
+        return (
+            no_update,
+            no_update,
+            "Results have not updated. Check the highlighted fields.",
+            *errors,
+        )
+    summary, details, feedback = scenario_content(results(base, distribution, values))
+    if feedback:
+        return no_update, no_update, f"{feedback} Results have not updated.", *errors
+    return summary, details, "", *errors
+
+
+def portfolio_update(base, distribution, values):
+    errors = field_errors(values)
+    if any(errors.values()):
+        return no_update, "Portfolio estimates have not updated. Check the highlighted fields.", errors["price"]
+    outcome = portfolio_content(base, distribution, values)
+    if isinstance(outcome, html.P):
+        return no_update, f"{outcome.children} Portfolio estimates have not updated.", ""
+    return outcome, "", ""
+
+
 def register(app, base, distributions):
     @app.callback(
-        *[
-            Output(f"{view}-view", "hidden")
-            for view in ("portfolio", "risk", "pricing")
-        ],
+        Output("views", "value"),
+        Output("view-location", "hash"),
         Input("views", "value"),
-        prevent_initial_call=True,
+        Input("view-location", "hash"),
     )
-    def switch(selected):
-        return tuple(view != selected for view in VIEWS)
+    def switch(selected, fragment):
+        if ctx.triggered_id == "views":
+            view, updated_hash = selected, f"#{selected}"
+        else:
+            view, updated_hash = selection_from_hash(fragment), no_update
+        return view, updated_hash
+
+    app.clientside_callback(
+        f"""
+        function (selected) {{
+            window.scrollTo(0, 0);
+            return {dumps(list(VIEWS))}.map(view => view !== selected);
+        }}
+        """,
+        *[Output(f"{view}-view", "hidden") for view in VIEWS],
+        Input("views", "value"),
+    )
 
     price_keys = [key for key in FIELDS if key not in RETAIL]
     pricing_inputs = [Input(f"input-{key}", "value") for key in price_keys]
 
     @app.callback(
+        Output("scenario-summary", "children"),
         Output("scenario-results", "children"),
+        Output("scenario-feedback", "children"),
+        *[Output(f"error-{key}", "children") for key in price_keys],
         Input("geography", "value"),
         *pricing_inputs,
         prevent_initial_call=True,
     )
     def calculate(scope, *values):
         settings = DEFAULTS | dict(zip(price_keys, values, strict=True))
-        return results(base, distributions[scope], settings)
+        return scenario_update(base, distributions[scope], settings, price_keys)
 
     @app.callback(
         Output("portfolio-estimates", "children"),
+        Output("portfolio-feedback", "children"),
+        Output("error-price", "children"),
         Input("geography", "value"),
         *pricing_inputs,
         Input("input-price", "value"),
         prevent_initial_call=True,
     )
     def estimate_portfolio(scope, *values):
-        try:
-            scenarios = economics(
-                base,
-                distributions[scope],
-                dict(zip([*price_keys, "price"], values, strict=True)),
-            )
-        except ValueError as error:
-            return html.P(str(error), role="alert")
-        return portfolio_results(scenarios)
+        settings = dict(zip([*price_keys, "price"], values, strict=True))
+        return portfolio_update(base, distributions[scope], settings)
 
     @app.callback(
         Output("geography", "value"),

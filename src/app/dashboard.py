@@ -54,7 +54,7 @@ def _filtered_scope(
     months: list[str] | None,
     hours: Sequence[int],
 ) -> tuple[pl.DataFrame, pl.DataFrame]:
-    month_values = months or calendar["month"].to_list()
+    month_values = calendar["month"].to_list() if months is None else months
     selected = calendar.filter(pl.col("month").is_in(month_values))
     return _filter_time(trips, selected, hours), selected
 
@@ -79,7 +79,7 @@ def _overview_view(
     summary = (
         f"{days:,} calendar days in the selected months"
         if days
-        else "No covered months match these filters."
+        else "No months selected."
     )
     return (
         hour_figure(trips, days, hours, crashes),
@@ -109,20 +109,37 @@ def _unmapped_description(trips: pl.DataFrame) -> str:
     return description
 
 
-def _dropdown(
-    label: str, control_id: str, options: list[dict], placeholder: str
-) -> html.Div:
+def _month_control(calendar: pl.DataFrame) -> html.Div:
+    options = calendar.select(
+        pl.col("month_label").alias("label"), pl.col("month").alias("value")
+    ).to_dicts()
     return html.Div(
         [
-            html.Label(label, htmlFor=control_id, className="control-label"),
+            html.Div(
+                [
+                    html.Label(
+                        "Months", htmlFor="month-filter", className="control-label"
+                    ),
+                    html.Button(
+                        "Reset to all months",
+                        id="reset-months",
+                        className="reset-months",
+                        n_clicks=0,
+                        type="button",
+                    ),
+                ],
+                className="month-control-heading",
+            ),
             dcc.Dropdown(
-                id=control_id,
+                id="month-filter",
                 options=options,
-                value=[],
+                value=calendar["month"].to_list(),
                 multi=True,
                 clearable=True,
                 searchable=True,
-                placeholder=placeholder,
+                closeOnSelect=False,
+                placeholder="No months selected",
+                labels={"selected_count": "{num_selected} months selected"},
             ),
         ],
         className="filter-control",
@@ -132,14 +149,7 @@ def _dropdown(
 def _filters(calendar: pl.DataFrame, hour_selection: str) -> html.Section:
     return html.Section(
         [
-            _dropdown(
-                "Months",
-                "month-filter",
-                calendar.select(
-                    pl.col("month_label").alias("label"), pl.col("month").alias("value")
-                ).to_dicts(),
-                "All months",
-            ),
+            _month_control(calendar),
             html.Div(
                 [
                     html.Label(
@@ -453,6 +463,14 @@ def create_app(data: pl.DataFrame, collisions: pl.DataFrame, report_path: Path |
         trips, selected = _filtered_scope(data, calendar, months, hours)
         filtered = _filter_time(crashes, selected, hours)
         return _overview_view(trips, selected, hours, filtered)
+
+    @app.callback(
+        Output("month-filter", "value"),
+        Input("reset-months", "n_clicks"),
+        prevent_initial_call=True,
+    )
+    def reset_months(_):
+        return calendar["month"].to_list()
 
     if report_path is not None:
         from .evidence import load_reports
