@@ -36,8 +36,12 @@ def download_snapshot(data_dir: Path) -> Path:
         if expected is not None and size != int(expected):
             raise ValueError(f"Incomplete download: {size} of {expected} bytes")
         with path.open(encoding="utf-8-sig", newline="") as source:
-            if tuple(next(csv.reader(source))) != SOURCE_COLUMNS:
+            reader = csv.reader(source, strict=True)
+            if tuple(next(reader)) != SOURCE_COLUMNS:
                 raise ValueError("Unexpected crash CSV header")
+            for row in reader:
+                if len(row) != len(SOURCE_COLUMNS):
+                    raise ValueError(f"Invalid crash CSV at line {reader.line_num}")
         manifest = {"url": URL, "retrieved_at": datetime.now(timezone.utc).isoformat(),
                     "bytes": size, "sha256": digest.hexdigest()}
         path.replace(target)

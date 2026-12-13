@@ -109,3 +109,24 @@ def test_download_rejects_truncated_file_without_replacing_snapshot(tmp_path, mo
     with pytest.raises(ValueError, match="Incomplete download"):
         download.download_snapshot(tmp_path)
     assert previous.read_bytes() == contents
+
+
+def test_download_rejects_embedded_server_error(tmp_path, monkeypatch):
+    import io
+
+    from crashes import download
+
+    previous = make_snapshot(tmp_path)
+    contents = previous.read_bytes()
+    stream = io.StringIO(newline="")
+    csv.writer(stream).writerow(SOURCE_COLUMNS)
+    payload = (stream.getvalue() + '{\n  "error": true\n}\n').encode("utf-8")
+
+    class Response(io.BytesIO):
+        status = 200
+        headers = {}
+
+    monkeypatch.setattr(download, "urlopen", lambda url, timeout: Response(payload))
+    with pytest.raises(ValueError, match="Invalid crash CSV"):
+        download.download_snapshot(tmp_path)
+    assert previous.read_bytes() == contents
