@@ -11,8 +11,7 @@ from tempfile import TemporaryDirectory
 from urllib.parse import urlencode
 from urllib.request import urlopen
 
-from citibike.period import DEFAULT_END_MONTH, months_ending
-
+from ..periods import DEFAULT_END_MONTH, months_ending
 from .schema import FIELDS
 
 URL = "https://data.cityofnewyork.us/resource/h9gi-nx95.csv"

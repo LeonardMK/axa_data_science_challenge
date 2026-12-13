@@ -2,13 +2,17 @@
 
 This repository prepares public NYC Citi Bike trips for an analysis of how a bike-sharing operator and an insurer could work together.
 
+## Project structure
+
+The Python package lives under `src/axa_data_science_challenge/`. The `trips` and `crashes` subpackages build the source Parquet datasets. The `app` subpackage prepares the dashboard data and serves the explorer. `operating_reports.py` exports the separately collected monthly reports. Run the package with `python -m axa_data_science_challenge` to see the dashboard commands.
+
 ## Import trip data
 
 Install Python 3.13 and [uv](https://docs.astral.sh/uv/getting-started/installation/), then run these commands from the repository root. The download command retrieves about 7.2 GB from the [official Citi Bike archive](https://s3.amazonaws.com/tripdata/index.html). Allow additional disk space for the temporary build files and the final Parquet file.
 
 ```bash
-uv run --locked --no-dev python -m citibike.download --data-dir data
-uv run --locked --no-dev python -m citibike.ingest --data-dir data
+uv run --locked --no-dev python -m axa_data_science_challenge.trips.download --data-dir data
+uv run --locked --no-dev python -m axa_data_science_challenge.trips.ingest --data-dir data
 ```
 
 The default challenge window covers May 2025 through April 2026 in New York local time. Pass `--end-month YYYY-MM` to both commands to explicitly request a different twelve-month window.
@@ -30,7 +34,7 @@ Git excludes the contents of `data/`.
 Place the CSV extracted from the May 2025 through April 2026 reports at `data/operating_reports/monthly_operating_metrics.csv`. Run the following command from the repository root.
 
 ```bash
-uv run --locked --no-dev python -m citibike.operating_reports --data-dir data
+uv run --locked --no-dev python -m axa_data_science_challenge.operating_reports --data-dir data
 ```
 
 The export writes `data/operating_reports/monthly_operating_metrics.parquet`. It requires one row per report month and retains the CSV columns and values, including the source PDF, page numbers, and reported zeroes. Counts, distance in miles, and page numbers are stored as integers. The export validates the staged Parquet against the CSV before publishing it.
@@ -40,8 +44,8 @@ The export writes `data/operating_reports/monthly_operating_metrics.parquet`. It
 Once the trip import has published `data/trips.parquet`, prepare the dashboard aggregates and start the app from the repository root.
 
 ```bash
-uv run --locked --no-dev python -m citibike.dashboard_cli prepare --trips data/trips.parquet --output data/dashboard.parquet
-uv run --locked --no-dev --extra dashboard python -m citibike.dashboard_cli serve --data data/dashboard.parquet
+uv run --locked --no-dev python -m axa_data_science_challenge prepare --trips data/trips.parquet --output data/dashboard.parquet
+uv run --locked --no-dev --extra dashboard python -m axa_data_science_challenge serve --data data/dashboard.parquet
 ```
 
 Open the dashboard in your browser. The browser needs internet access to load the CARTO basemap. [Local dashboard](http://127.0.0.1:8050)
@@ -61,7 +65,7 @@ Trips with missing start coordinates or start coordinates outside the fixed NYC 
 After the NYPD import, start the dashboard with both datasets.
 
 ```bash
-uv run --locked --no-dev --extra dashboard python -m citibike.dashboard_cli serve --data data/dashboard.parquet --crashes data/crashes.parquet
+uv run --locked --no-dev --extra dashboard python -m axa_data_science_challenge serve --data data/dashboard.parquet --crashes data/crashes.parquet
 ```
 
 The collision file must cover all displayed dashboard months. A collision counts once when any of its five vehicle fields matches an approved bicycle or e-bike label. Matching uses the full label after trimming it and ignoring case. Pedicabs do not qualify as bicycles. A collision involving a pedicab and an E-Bike qualifies through the E-Bike.
@@ -85,8 +89,8 @@ UV_PROJECT_ENVIRONMENT=.venv uv sync --locked --extra dashboard
 Download the NYC Open Data snapshot for the same twelve-month window as the Citi Bike trips, then build the Parquet file offline. Reuse an existing snapshot by running only the import command.
 
 ```bash
-.venv/bin/python -m crashes.download --data-dir data
-.venv/bin/python -m crashes.ingest --data-dir data
+uv run --locked --no-dev python -m axa_data_science_challenge.crashes.download --data-dir data
+uv run --locked --no-dev python -m axa_data_science_challenge.crashes.ingest --data-dir data
 ```
 
 Both commands default to May 2025 through April 2026. To use another window, pass the same `--end-month YYYY-MM` to the Citi Bike and collision commands. The download requests all collision types in the selected window and stores the CSV and its manifest under `data/crashes/`. The manifest records the source URL, retrieval time, end month, byte count, SHA-256 digest, and row count.

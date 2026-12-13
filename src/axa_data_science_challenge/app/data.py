@@ -7,8 +7,8 @@ from tempfile import TemporaryDirectory
 
 import polars as pl
 
-from .load import TRIP_SCHEMA
-from .period import months_ending
+from ..periods import months_ending
+from ..trips.schema import TRIP_SCHEMA
 
 PARQUET_ROW_GROUP_SIZE = 100_000
 GRID_DEGREES = 0.005

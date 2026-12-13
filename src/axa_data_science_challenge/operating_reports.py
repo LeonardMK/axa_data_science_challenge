@@ -6,7 +6,7 @@ from tempfile import TemporaryDirectory
 
 import polars as pl
 
-from .period import months_ending
+from .periods import months_ending
 
 REPORT_END_MONTH = "2026-04"
 REPORT_SCHEMA = pl.Schema(

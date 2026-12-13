@@ -5,9 +5,13 @@ import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
 
-from citibike.dashboard_cli import ENDPOINT_DASHBOARD_SCHEMA, load_dashboard_data, main
-from citibike.dashboard_data import DASHBOARD_SCHEMA
-from citibike.period import DEFAULT_END_MONTH
+from axa_data_science_challenge.app.cli import (
+    ENDPOINT_DASHBOARD_SCHEMA,
+    load_dashboard_data,
+    main,
+)
+from axa_data_science_challenge.app.data import DASHBOARD_SCHEMA
+from axa_data_science_challenge.periods import DEFAULT_END_MONTH
 
 
 def dashboard_data():
@@ -35,7 +39,7 @@ def test_prepare_uses_requested_calendar_window(
     month_flags, end_month, start_month, capsys
 ):
     with patch(
-        "citibike.dashboard_cli.prepare_dashboard_data",
+        "axa_data_science_challenge.app.cli.prepare_dashboard_data",
         return_value=Path("analysis.parquet"),
     ) as prepare:
         main(
@@ -65,7 +69,7 @@ def test_serve_reads_parquet_and_starts_dash(tmp_path, serve_flags, host, port):
     path = tmp_path / "dashboard.parquet"
     data = dashboard_data()
     data.write_parquet(path)
-    with patch("citibike.dashboard.create_app") as create_app:
+    with patch("axa_data_science_challenge.app.dashboard.create_app") as create_app:
         main(["serve", "--data", str(path), *serve_flags])
     assert_frame_equal(create_app.call_args.args[0], data)
     create_app.return_value.run.assert_called_once_with(
@@ -112,7 +116,7 @@ def test_loads_only_departures_from_an_existing_endpoint_aggregate(tmp_path):
 
 def test_prepare_reports_failures_on_standard_error(capsys):
     with patch(
-        "citibike.dashboard_cli.prepare_dashboard_data",
+        "axa_data_science_challenge.app.cli.prepare_dashboard_data",
         side_effect=ValueError("Missing month"),
     ):
         with pytest.raises(SystemExit) as failure:

@@ -13,31 +13,14 @@ from zipfile import BadZipFile, ZipFile, ZipInfo
 
 import polars as pl
 
+from .schema import SOURCE_COLUMNS, TRIP_SCHEMA
+
 if TYPE_CHECKING:
     from .download import DownloadedArchive
 
 
-SOURCE_COLUMNS = (
-    "ride_id",
-    "rideable_type",
-    "started_at",
-    "ended_at",
-    "start_station_name",
-    "start_station_id",
-    "end_station_name",
-    "end_station_id",
-    "start_lat",
-    "start_lng",
-    "end_lat",
-    "end_lng",
-    "member_casual",
-)
 REQUIRED_COLUMNS = (0, 1, 2, 3, 12)
 COORDINATE_LIMITS = (90, 180, 90, 180)
-TRIP_SCHEMA = pl.Schema({
-    column: pl.Float64 if column in SOURCE_COLUMNS[8:12] else pl.String
-    for column in (*SOURCE_COLUMNS, "source_month")
-})
 
 
 def _validate_required_fields(row: list[str]) -> None:

@@ -1,9 +1,9 @@
 import polars as pl
 import pytest
 
-from citibike.dashboard_data import DASHBOARD_SCHEMA, prepare_dashboard_data
-from citibike.load import TRIP_SCHEMA
-from citibike.period import DEFAULT_END_MONTH, months_ending
+from axa_data_science_challenge.app.data import DASHBOARD_SCHEMA, prepare_dashboard_data
+from axa_data_science_challenge.periods import DEFAULT_END_MONTH, months_ending
+from axa_data_science_challenge.trips.schema import TRIP_SCHEMA
 
 
 def _write_trip_source(path, rides):

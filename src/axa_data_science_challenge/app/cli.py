@@ -7,8 +7,8 @@ from pathlib import Path
 import polars as pl
 from polars.exceptions import PolarsError
 
-from .dashboard_data import DASHBOARD_SCHEMA, prepare_dashboard_data
-from .period import DEFAULT_END_MONTH
+from ..periods import DEFAULT_END_MONTH
+from .data import DASHBOARD_SCHEMA, prepare_dashboard_data
 
 ENDPOINT_DASHBOARD_SCHEMA = {
     **DASHBOARD_SCHEMA,
@@ -34,7 +34,7 @@ def load_dashboard_data(path: Path) -> pl.DataFrame:
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(description=__doc__)
+    parser = argparse.ArgumentParser(prog="python -m axa_data_science_challenge", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     prepare = commands.add_parser(
         "prepare",
@@ -82,8 +82,8 @@ def _run_command(args: argparse.Namespace) -> None:
 
 
 def _serve(path: Path, host: str, port: int, crashes: Path | None) -> None:
+    from .crash_overlay import load_crashes
     from .dashboard import create_app
-    from .dashboard_crashes import load_crashes
 
     trips = load_dashboard_data(path)
     app = (
@@ -101,7 +101,3 @@ def main(argv: Sequence[str] | None = None) -> None:
         _run_command(args)
     except (OSError, RuntimeError, ValueError, PolarsError) as error:
         parser.exit(1, f"Dashboard {args.command} failed: {error}\n")
-
-
-if __name__ == "__main__":
-    main()

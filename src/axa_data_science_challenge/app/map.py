@@ -3,8 +3,8 @@
 import plotly.graph_objects as go
 import polars as pl
 
-from .dashboard_crashes import CELL_KEYS, CRASH_COLOR, CRASH_MEASURES
-from .dashboard_data import GRID_DEGREES
+from .crash_overlay import CELL_KEYS, CRASH_COLOR, CRASH_MEASURES
+from .data import GRID_DEGREES
 
 METRIC_LABELS = {
     "trip_count": "Trips",

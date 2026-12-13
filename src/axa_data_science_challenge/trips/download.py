@@ -11,7 +11,7 @@ from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 from zipfile import BadZipFile, ZipFile
 
-from .period import DEFAULT_END_MONTH, months_ending
+from ..periods import DEFAULT_END_MONTH, months_ending
 
 _ARCHIVE_BASE_URL = "https://s3.amazonaws.com/tripdata"
 _CHUNK_BYTES = 1024 * 1024

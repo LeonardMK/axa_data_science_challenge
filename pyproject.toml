@@ -1,3 +1,7 @@
+[build-system]
+requires = ["uv_build>=0.9.30,<0.10.0"]
+build-backend = "uv_build"
+
 [project]
 name = "axa-data-science-challenge"
 version = "0.1.0"
@@ -27,5 +31,5 @@ extend-select = ["I"]
 testpaths = ["tests"]
 
 [tool.coverage.run]
-source = ["citibike", "crashes", "scripts"]
+source = ["src", "scripts"]
 data_file = ".pytest_cache/crap.coverage"
