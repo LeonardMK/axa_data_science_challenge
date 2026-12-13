@@ -406,7 +406,7 @@ def test_crash_source_requires_dashboard_month_coverage(trips, collisions):
 def test_crash_parquet_is_checked_by_dashboard_cli(tmp_path, trips, collisions, kind):
     from unittest.mock import patch
 
-    from src.app.cli import main
+    from src.main import main
 
     trip_path = tmp_path / "dashboard.parquet"
     crash_path = tmp_path / "crashes.parquet"

@@ -41,14 +41,19 @@ The export writes `data/operating_reports/monthly_operating_metrics.parquet`. It
 
 ## Explore trip activity
 
-After the trip and NYPD imports have published `data/trips.parquet` and `data/crashes.parquet`, prepare the trip aggregates and start the dashboard from the repository root.
+If `data/dashboard.parquet` and `data/crashes.parquet` are ready, start the dashboard from the repository root.
 
 ```bash
-uv run python -m src.main prepare --trips data/trips.parquet --output data/dashboard.parquet
 uv run python -m src.main
 ```
 
-The start command reads `data/dashboard.parquet` and `data/crashes.parquet` by default. Open the dashboard in your browser. The browser needs internet access to load the CARTO basemap. [Local dashboard](http://127.0.0.1:8050)
+Open the dashboard in your browser. The browser needs internet access to load the CARTO basemap. [Local dashboard](http://127.0.0.1:8050)
+
+After importing trip data, build or refresh the trip aggregates with the following command.
+
+```bash
+uv run python -m src.main prepare --trips data/trips.parquet --output data/dashboard.parquet
+```
 
 At startup, the dashboard reads the prepared Parquet file once with Polars. The Dash callback closes over that DataFrame and keeps the aggregates in server memory. Changing a filter reaggregates the matching rows in memory and sends the updated figures and summary metrics to the browser. Each server process loads its own copy. Run `prepare` again after rebuilding the trip Parquet file or changing the analysis period, then restart the dashboard to load the new aggregates.
 

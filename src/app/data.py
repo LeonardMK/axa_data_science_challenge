@@ -1,4 +1,4 @@
-"""Prepare compact geographic and time aggregates from Citi Bike Parquet."""
+"""Prepare and load the dashboard trip aggregates."""
 
 from calendar import monthrange
 from datetime import date, timedelta
@@ -25,11 +25,32 @@ DASHBOARD_SCHEMA = {
     "trip_count": pl.UInt64,
     "coordinate_status": pl.String,
 }
+ENDPOINT_DASHBOARD_SCHEMA = {
+    **DASHBOARD_SCHEMA,
+    "endpoint": pl.String,
+    "end_month": pl.String,
+    "end_hour": pl.UInt8,
+}
 AGGREGATE_KEYS = tuple(column for column in DASHBOARD_SCHEMA if column != "trip_count")
 TRIP_PROJECTION = ("started_at", "start_lat", "start_lng")
 PROJECTED_TRIP_SCHEMA = pl.Schema(
     {column: TRIP_SCHEMA[column] for column in TRIP_PROJECTION}
 )
+
+
+def load_dashboard_data(path: Path) -> pl.DataFrame:
+    rebuild = "Run the dashboard 'prepare' command to rebuild the aggregates."
+    try:
+        data = pl.read_parquet(
+            path, use_pyarrow=False, glob=False, hive_partitioning=False
+        )
+    except (OSError, pl.exceptions.PolarsError) as error:
+        raise ValueError(f"Cannot read dashboard data {path}. {rebuild}") from error
+    if dict(data.schema) == ENDPOINT_DASHBOARD_SCHEMA:
+        data = data.filter(pl.col("endpoint") == "start").select(*DASHBOARD_SCHEMA)
+    if dict(data.schema) != DASHBOARD_SCHEMA or data.is_empty():
+        raise ValueError(f"Dashboard data {path} is empty or incompatible. {rebuild}")
+    return data
 
 
 def _first_day(month: str) -> date:

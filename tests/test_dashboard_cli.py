@@ -5,12 +5,12 @@ import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
 
-from src.app.cli import (
+from src.app.data import (
+    DASHBOARD_SCHEMA,
     ENDPOINT_DASHBOARD_SCHEMA,
     load_dashboard_data,
-    main,
 )
-from src.app.data import DASHBOARD_SCHEMA
+from src.main import main
 from src.periods import DEFAULT_END_MONTH
 
 
@@ -39,7 +39,7 @@ def test_prepare_uses_requested_calendar_window(
     month_flags, end_month, start_month, capsys
 ):
     with patch(
-        "src.app.cli.prepare_dashboard_data",
+        "src.main.prepare_dashboard_data",
         return_value=Path("analysis.parquet"),
     ) as prepare:
         main(
@@ -133,7 +133,7 @@ def test_loads_only_departures_from_an_existing_endpoint_aggregate(tmp_path):
 
 def test_prepare_reports_failures_on_standard_error(capsys):
     with patch(
-        "src.app.cli.prepare_dashboard_data",
+        "src.main.prepare_dashboard_data",
         side_effect=ValueError("Missing month"),
     ):
         with pytest.raises(SystemExit) as failure:
