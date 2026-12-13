@@ -125,7 +125,7 @@ def test_pricing_identity_and_sensitivity():
     assert row["result"] == 25
     assert row["minimum"] == 6
     assert row["threshold"] == 6
-    assert variants.height == 11
+    assert variants.height == 29
     assert variants.filter(pl.col("scenario") == "Payout size +20%").item(
         0, "delta"
     ) == pytest.approx(-20)
@@ -204,8 +204,15 @@ def test_dashboard_with_reports(tmp_path, reports):
     reset = callback("geography.value")(1)
     assert reset == (CITY, *DEFAULTS.values())
     calculate = callback("scenario-results")
-    assert calculate(LOCAL, *reset[1:])[0].children
-    assert calculate(CITY, 0, *reset[2:])[3].children.startswith("No policies")
+    assert calculate(LOCAL, *reset[1:-1])[0].children
+    assert calculate(CITY, 100, 0, *reset[3:-1]).role == "alert"
+    assert calculate(CITY, 0, 0, *reset[3:-1])[0].children
+    portfolio_callback = callback("portfolio-estimates")
+    assert portfolio_callback(*reset)[0].children
+    assert portfolio_callback(*reset[:-1], None).role == "alert"
+    assert b"Estimated annual premium" in response.data
+    assert b"Advanced assumptions" in response.data
+    assert b"impact-axis" in response.data
 
 
 @pytest.mark.parametrize("explicit", [True, False])
@@ -258,3 +265,44 @@ def test_outcome_mix_variance_tracks_weighted_payments():
     assert row["price_low"] < row["required"] < row["price_high"]
     zero = base.with_columns(reports=pl.lit(0), frequency=pl.lit(0.0))
     assert economics(zero, mix, values).item(0, "price_high") is None
+
+
+def test_retail_and_adoption_only_affect_premium_through_allocation():
+    baseline = simulate(fixed=0).row(0, named=True)
+    for settings in (
+        dict(price=0),
+        dict(price=100),
+        dict(adoption=0),
+        dict(adoption=80),
+    ):
+        row = simulate(fixed=0, **settings).row(0, named=True)
+        for key in ("required", "price_low", "price_high"):
+            assert row[key] == baseline[key]
+    assert simulate(adoption=20).item(0, "required") < simulate(adoption=10).item(
+        0, "required"
+    )
+    assert baseline["required"] == pytest.approx(
+        sum(
+            baseline[key]
+            for key in (
+                "pure",
+                "loading_cost",
+                "admin",
+                "overhead",
+                "distribution_cost",
+            )
+        )
+    )
+
+
+def test_tornado_ranks_only_pricing_drivers():
+    from src.app.pricing import price_impacts
+
+    effects = price_impacts(simulate(fixed=0))
+    assert "Adoption" not in effects["driver"]
+    assert "Fixed costs" not in effects["driver"]
+    assert effects["span"].is_sorted(descending=True)
+    assert effects["left_width"].max() <= 50.00001
+    assert "Adoption" in price_impacts(simulate())["driver"]
+    assert "Target margin" not in price_impacts(simulate(margin=89))["driver"]
+    assert price_impacts(simulate(adoption=0)).is_empty()

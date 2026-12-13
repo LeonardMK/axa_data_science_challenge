@@ -5,19 +5,21 @@ import polars as pl
 from .evidence import CATEGORIES, Z95
 
 BASIC = {
-    "adoption": ("Adoption (%)", 10, 100),
-    "price": ("Retail price (USD/year)", 9.99, None),
-    "admin": ("Admin per policy (USD/year)", 2, None),
+    "admin": ("Administration (USD per policy)", 2, None),
+    "loading": ("Risk loading (% of losses)", 20, None),
+    "commission": ("Commission (% of premium)", 10, 100),
+    "margin": ("Target margin (% of premium)", 10, 100),
 }
 ADVANCED = {
-    "usage_factor": ("Relative usage (%)", 100, None),
+    "usage_factor": ("Relative annual usage (%)", 100, None),
     "risk": ("Relative risk per trip (%)", 100, None),
     "uplift": ("Reporting uplift (%)", 0, None),
-    "fixed": ("Annual fixed costs (USD)", 0, None),
-    "commission": ("Commission (% of price)", 10, 100),
-    "loading": ("Loading (% of losses)", 20, None),
-    "margin": ("Target margin (% of price)", 10, 100),
 }
+ALLOCATION = {
+    "fixed": ("Annual fixed costs (USD)", 0, None),
+    "adoption": ("Adoption (%)", 10, 100),
+}
+RETAIL = {"price": ("Retail price (USD/year)", 9.99, None)}
 COVER = {
     f"{key}{index}": (f"{category} · {title}", value, limit)
     for index, (category, amount) in enumerate(
@@ -28,7 +30,7 @@ COVER = {
         ("cost", "mean payout (USD)", amount, None),
     )
 }
-FIELDS = {**BASIC, **ADVANCED, **COVER}
+FIELDS = {**ALLOCATION, **BASIC, **ADVANCED, **COVER, **RETAIL}
 DEFAULTS = {key: spec[1] for key, spec in FIELDS.items()}
 
 
@@ -47,29 +49,44 @@ def validate_input(title, value, limit):
         raise ValueError(f"{title} cannot exceed {limit}.")
 
 
+DRIVERS = {
+    "admin": "Administration",
+    "severity": "Payout size",
+    "usage_factor": "Usage",
+    "risk": "Risk per trip",
+    "commission": "Commission",
+    "margin": "Target margin",
+    "loading": "Risk loading",
+    "fixed": "Fixed costs",
+    "adoption": "Adoption",
+    "uplift": "Reporting uplift",
+    **{f"pay{i}": f"Paid share · {category}" for i, category in enumerate(CATEGORIES)},
+}
+
+
 def assumptions(values):
     validate(values)
     baseline = pl.DataFrame(
         [values], schema={key: pl.Float64 for key in FIELDS}
-    ).with_columns(scenario=pl.lit("Current"), severity=pl.lit(1.0))
+    ).with_columns(
+        scenario=pl.lit("Current"), driver=pl.lit("Current"), severity=pl.lit(1.0)
+    )
     variants = [baseline]
-    for key, label in (
-        ("adoption", "Adoption"),
-        ("usage_factor", "Usage"),
-        ("severity", "Payout size"),
-        ("admin", "Admin per policy"),
-        ("risk", "Risk per trip"),
-    ):
+    for key, label in DRIVERS.items():
         for factor, direction in ((0.8, "−20%"), (1.2, "+20%")):
             change = pl.col(key) * factor
-            if key == "adoption":
+            if key == "adoption" or key.startswith("pay"):
                 change = change.clip(0, 100)
             variants.append(
                 baseline.with_columns(
-                    change.alias(key), scenario=pl.lit(f"{label} {direction}")
+                    change.alias(key),
+                    driver=pl.lit(label),
+                    scenario=pl.lit(f"{label} {direction}"),
                 )
             )
-    return pl.concat(variants, how="vertical")
+    return pl.concat(variants, how="vertical").filter(
+        pl.col("commission") + pl.col("margin") < 100
+    )
 
 
 def payment_moments(payments, shares):
@@ -133,7 +150,10 @@ def economics(base, distribution, values):
         .with_columns(
             losses=pure * volume,
             loading_cost=pure * pl.col("loading") / 100,
-            overhead=pl.when(volume > 0).then(fixed / volume),
+            overhead=pl.when(fixed == 0)
+            .then(0.0)
+            .when(volume > 0)
+            .then(fixed / volume),
             result=contribution * volume - fixed,
             minimum=pl.when(contribution > 0).then(
                 (fixed / contribution).ceil().clip(lower_bound=1)
@@ -150,6 +170,10 @@ def economics(base, distribution, values):
             delta=pl.col("result") - pl.col("result").first(),
         )
     )
+    result = result.with_columns(
+        distribution_cost=pl.col("required")
+        * ((pl.col("commission") + pl.col("margin")) / 100)
+    )
     if result.select(
         pl.any_horizontal(
             pl.selectors.float().is_infinite() | pl.selectors.float().is_nan()
@@ -157,3 +181,22 @@ def economics(base, distribution, values):
     ).item():
         raise ValueError("Inputs exceed the supported numerical range.")
     return result
+
+
+def price_impacts(scenarios):
+    change = pl.col("required") - pl.col("required").first()
+    effects = (
+        scenarios.with_columns(change=change)
+        .slice(1)
+        .group_by("driver", maintain_order=True)
+        .agg(low=pl.col("change").min(), high=pl.col("change").max(), samples=pl.len())
+        .filter(pl.col("samples") == 2)
+        .with_columns(span=pl.col("high") - pl.col("low"))
+        .filter(pl.col("span") > 0)
+        .sort("span", descending=True, maintain_order=True)
+    )
+    extent = pl.max_horizontal(pl.col("low").abs(), pl.col("high").abs()).max()
+    return effects.with_columns(
+        left_width=-50 * pl.col("low") / extent,
+        right_width=50 * pl.col("high") / extent,
+    )

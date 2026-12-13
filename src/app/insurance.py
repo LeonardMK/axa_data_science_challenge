@@ -1,7 +1,17 @@
 from dash import Input, Output, dcc, html
 
 from .evidence import CITY, outcomes, poisson_rate_interval, populations, portfolio
-from .pricing import ADVANCED, BASIC, COVER, DEFAULTS, FIELDS, economics
+from .pricing import (
+    ADVANCED,
+    ALLOCATION,
+    BASIC,
+    COVER,
+    DEFAULTS,
+    FIELDS,
+    RETAIL,
+    economics,
+    price_impacts,
+)
 
 VIEWS = ("Portfolio Overview", "Risk Analysis", "Insurance Simulator")
 
@@ -65,7 +75,7 @@ def comparison(scope, distribution):
     return html.Section(
         [
             html.H3(f"{scope} · {sample:,.0f} NYPD collisions"),
-            table(["Outcome", "Cases", "Share", "Projected", "95% CI"], rows),
+            table(["Outcome", "Cases", "Share", "Citi Bike estimate", "95% CI"], rows),
         ]
     )
 
@@ -114,7 +124,7 @@ def risk_view(reports, base, distributions):
         ),
         html.H2("How to read the projections"),
         html.P(
-            f"Each share of police-recorded bicycle collisions is applied to {row['reports']:,} documented Citi Bike reports. The first four groups are exclusive, with deaths counted first. The last two indicators overlap. Vehicle fields identify involvement only."
+            f"Transfer assumption · Each share of police-recorded bicycle collisions is applied to {row['reports']:,} documented Citi Bike reports. The first four groups are exclusive, with deaths counted first. The last two indicators overlap. Vehicle fields identify involvement only."
         ),
         html.P(
             "Trip-start cells have at least one recorded start in the year. Routes are unknown. Only the citywide sample includes unmapped collisions. Neither sample identifies Citi Bike riders, liability or payouts."
@@ -149,14 +159,23 @@ def inputs(fields):
 def controls(scopes):
     return html.Section(
         [
-            html.H2("Basic"),
+            html.H2("Basic assumptions"),
             *inputs(BASIC),
             html.Details(
                 [
-                    html.Summary("Advanced"),
+                    html.Summary("Advanced assumptions"),
+                    html.H3("Fixed cost allocation"),
+                    html.P(
+                        "Adoption affects the premium only when annual fixed costs are positive."
+                    ),
+                    *inputs(ALLOCATION),
+                    html.H3("Exposure assumptions"),
+                    html.P(
+                        "100% means average member usage and system-wide risk. Reporting uplift increases the modeled number of reports."
+                    ),
+                    *inputs(ADVANCED),
                     html.H3("NYPD outcome sample"),
                     dcc.RadioItems(id="geography", options=list(scopes), value=CITY),
-                    *inputs(ADVANCED),
                     html.H3("Payouts per documented event"),
                     html.P(
                         "One combined payout per paid event. All values are illustrative assumptions."
@@ -181,13 +200,113 @@ def break_even(row):
 
 
 def money(value):
-    return "—" if value is None else f"${value:,.2f}"
+    if value is None:
+        return "—"
+    return f"−${abs(value):,.2f}" if value < 0 else f"${value:,.2f}"
 
 
 def price_interval(row):
     if row["price_low"] is None:
-        return "95% price interval unavailable without positive report volume, assumed mean payment and enrollment."
-    return f"Approx. 95% CI for required price · {money(row['price_low'])} – {money(row['price_high'])} per year"
+        return "95% interval unavailable for this scenario."
+    return f"Approx. 95% confidence interval · {money(row['price_low'])} – {money(row['price_high'])} per year"
+
+
+def premium(row):
+    return html.Section(
+        [
+            html.H3("Estimated annual premium per policy"),
+            html.Div(money(row["required"]), className="premium-value"),
+            html.Div(price_interval(row)),
+            html.P(
+                "Assumes independent samples of report frequency and NYPD outcomes. The interval holds usage, payments and costs fixed and excludes reporting and transfer bias."
+            ),
+        ],
+        className="premium",
+    )
+
+
+def breakdown(row):
+    return table(
+        ["Estimated price per policy", "USD / year"],
+        [
+            ("Expected payouts", money(row["pure"])),
+            ("Risk loading", money(row["loading_cost"])),
+            ("Administration", money(row["admin"])),
+            ("Allocated fixed costs", money(row["overhead"])),
+            ("Commission and target margin", money(row["distribution_cost"])),
+            ("Required annual premium", money(row["required"])),
+        ],
+    )
+
+
+def impact_row(item):
+    return html.Div(
+        [
+            html.Span(item["driver"]),
+            html.Span(money(item["low"])),
+            html.Div(
+                [
+                    html.Div(style={"width": f"{item['left_width']}%"}),
+                    html.Div(style={"width": f"{item['right_width']}%"}),
+                ],
+                className="impact-axis",
+            ),
+            html.Span(money(item["high"])),
+        ],
+        className="impact-row",
+    )
+
+
+def sensitivity(scenarios):
+    effects = price_impacts(scenarios)
+    if effects.is_empty():
+        return html.P("No price changes across the available scenarios.")
+    return html.Section(
+        [
+            html.H3("Sensitivity · estimated change in annual premium"),
+            html.P(
+                "Each bar varies one assumption by ±20% relative to its current value. Payout size scales all payments. Probabilities are capped at 100%. Bars show the lowest and highest price changes in USD. Only factors with two valid scenarios and a price impact appear."
+            ),
+            html.Div(
+                [impact_row(item) for item in effects.iter_rows(named=True)],
+                className="impacts",
+            ),
+        ]
+    )
+
+
+def portfolio_results(scenarios):
+    row = scenarios.row(0, named=True)
+    ratio = "—" if row["loss_ratio"] is None else f"{row['loss_ratio']:.1f}%"
+    variants = [
+        (v["scenario"], money(v["required"]), money(v["result"]), money(v["delta"]))
+        for v in scenarios.slice(1).iter_rows(named=True)
+    ]
+    return [
+        html.P(
+            f"Estimated at {row['adoption']:g}% adoption. Change adoption under Advanced assumptions."
+        ),
+        table(
+            ["Estimated annual portfolio", "At assumed retail price"],
+            [
+                ("Policies", f"{row['policies']:,.1f}"),
+                ("Paid events", f"{row['claims']:,.2f}"),
+                ("Premium revenue", money(row["revenue"])),
+                ("Payouts", money(row["losses"])),
+                ("Loss ratio", ratio),
+                ("Operating result", money(row["result"])),
+            ],
+        ),
+        html.P(break_even(row)),
+        html.P(
+            "Operating result deducts payouts, commission, administration and fixed costs from revenue. Loading and margin are pricing targets."
+        ),
+        html.H3("Scenario estimates"),
+        html.P(
+            "Retail price stays fixed. Adoption and payout probabilities are capped at 100%. Invalid margin and commission combinations are omitted."
+        ),
+        table(["Change", "Premium", "Result", "Result change"], variants),
+    ]
 
 
 def results(base, distribution, values):
@@ -196,66 +315,29 @@ def results(base, distribution, values):
     except ValueError as error:
         return html.P(str(error), role="alert")
     row = scenarios.row(0, named=True)
-    ratio = "—" if row["loss_ratio"] is None else f"{row['loss_ratio']:.1f}%"
-    variants = [
-        (v["scenario"], money(v["required"]), money(v["result"]), money(v["delta"]))
-        for v in scenarios.slice(1).iter_rows(named=True)
-    ]
-    return [
-        cards(
-            [
-                ("Required annual price", money(row["required"])),
-                ("Retail price", money(row["price"])),
-                ("Expected policies", f"{row['policies']:,.1f}"),
-                ("Annual result", money(row["result"])),
-            ]
-        ),
-        html.P(price_interval(row), className="decision"),
-        html.P(
-            "Includes statistical uncertainty in the report rate and NYPD outcome mix, assuming independent samples. Usage, payouts and costs are fixed. Reporting and transfer bias are excluded. This interval does not predict next year’s losses."
-        ),
-        html.P(
-            (
-                "No policies at zero adoption. A required price is unavailable. "
-                if not row["policies"]
-                else ""
-            )
-            + break_even(row)
-        ),
-        html.H3("Annual economics · USD"),
-        table(
-            ["Portfolio", "At retail price", "Per policy", "At target price"],
-            [
-                (
-                    "Expected paid events",
-                    f"{row['claims']:,.2f}",
-                    "Expected losses",
-                    money(row["pure"]),
-                ),
-                (
-                    "Premium revenue",
-                    money(row["revenue"]),
-                    "Risk loading",
-                    money(row["loading_cost"]),
-                ),
-                (
-                    "Expected payouts",
-                    money(row["losses"]),
-                    "Administration",
-                    money(row["admin"]),
-                ),
-                ("Loss ratio", ratio, "Allocated fixed cost", money(row["overhead"])),
-            ],
-        ),
-        html.P(
-            "Required price includes loading, commission and target margin. Operating result deducts payouts, commission, administration and fixed costs from revenue. Loading and target profit are pricing goals."
-        ),
-        html.H3("Sensitivity · price and annual result"),
-        html.P(
-            "One relative change at a time, holding retail price fixed. Adoption is capped at 100%."
-        ),
-        table(["Change", "Required price", "Result", "Result change"], variants),
-    ]
+    if row["required"] is None:
+        return html.P(
+            "Enter positive adoption under Advanced assumptions to allocate fixed costs.",
+            role="alert",
+        )
+    return [premium(row), breakdown(row), sensitivity(scenarios)]
+
+
+def portfolio_panel(base, distribution):
+    return html.Details(
+        [
+            html.Summary("Portfolio estimates and break-even"),
+            html.P(
+                "Retail price is a sales assumption. It affects portfolio results only."
+            ),
+            *inputs(RETAIL),
+            html.Div(
+                portfolio_results(economics(base, distribution, DEFAULTS)),
+                id="portfolio-estimates",
+            ),
+        ],
+        className="portfolio-panel",
+    )
 
 
 def integrate(app, data, crashes, reports, explorer):
@@ -301,15 +383,22 @@ def integrate(app, data, crashes, reports, explorer):
                         [
                             html.H2("Protection Plus · annual scenario"),
                             html.P(
-                                f"Fictional add-on for annual members. Uses all documented reports ({base.item(0, 'rate'):.2f} per million trips) and {base.item(0, 'usage'):.1f} trips per member-year. The assumed NYPD outcome mix may differ from actual claims. Inputs are illustrative."
+                                f"Fictional add-on for annual members. Uses all documented reports ({base.item(0, 'rate'):.2f} per million trips) and an estimated {base.item(0, 'usage'):.1f} trips per member-year. The assumed NYPD outcome mix may differ from actual claims. All inputs are illustrative assumptions."
                             ),
                             html.Div(
                                 [
                                     controls(distributions),
                                     html.Div(
-                                        results(base, distributions[CITY], DEFAULTS),
-                                        id="scenario-results",
-                                        role="status",
+                                        [
+                                            html.Div(
+                                                results(
+                                                    base, distributions[CITY], DEFAULTS
+                                                ),
+                                                id="scenario-results",
+                                                role="status",
+                                            ),
+                                            portfolio_panel(base, distributions[CITY]),
+                                        ]
                                     ),
                                 ],
                                 className="scenario-grid",
@@ -338,16 +427,36 @@ def register(app, base, distributions):
     def switch(selected):
         return tuple(view != selected for view in VIEWS)
 
+    price_keys = [key for key in FIELDS if key not in RETAIL]
+    pricing_inputs = [Input(f"input-{key}", "value") for key in price_keys]
+
     @app.callback(
         Output("scenario-results", "children"),
         Input("geography", "value"),
-        *[Input(f"input-{key}", "value") for key in FIELDS],
+        *pricing_inputs,
         prevent_initial_call=True,
     )
     def calculate(scope, *values):
-        return results(
-            base, distributions[scope], dict(zip(FIELDS, values, strict=True))
-        )
+        settings = DEFAULTS | dict(zip(price_keys, values, strict=True))
+        return results(base, distributions[scope], settings)
+
+    @app.callback(
+        Output("portfolio-estimates", "children"),
+        Input("geography", "value"),
+        *pricing_inputs,
+        Input("input-price", "value"),
+        prevent_initial_call=True,
+    )
+    def estimate_portfolio(scope, *values):
+        try:
+            scenarios = economics(
+                base,
+                distributions[scope],
+                dict(zip([*price_keys, "price"], values, strict=True)),
+            )
+        except ValueError as error:
+            return html.P(str(error), role="alert")
+        return portfolio_results(scenarios)
 
     @app.callback(
         Output("geography", "value"),
