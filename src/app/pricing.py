@@ -1,4 +1,5 @@
 from math import isfinite
+from sys import float_info
 
 import polars as pl
 
@@ -137,6 +138,16 @@ def model(base, distribution, values):
     )
 
 
+def minimum_policies(fixed: pl.Expr, contribution: pl.Expr) -> pl.Expr:
+    rounded_up = (fixed / contribution).ceil().clip(lower_bound=1)
+    previous = (rounded_up - 1).clip(lower_bound=1)
+    shortfall = fixed - previous * contribution
+    rounding_tolerance = 4 * float_info.epsilon * previous * pl.col("price")
+    return pl.when(contribution > 0).then(
+        pl.when(shortfall <= rounding_tolerance).then(previous).otherwise(rounded_up)
+    )
+
+
 def economics(base, distribution, values):
     volume, pure, fixed = pl.col("policies"), pl.col("pure"), pl.col("fixed")
     net = 1 - pl.col("commission") / 100
@@ -155,9 +166,7 @@ def economics(base, distribution, values):
             .when(volume > 0)
             .then(fixed / volume),
             result=contribution * volume - fixed,
-            minimum=pl.when(contribution > 0).then(
-                (fixed / contribution).ceil().clip(lower_bound=1)
-            ),
+            minimum=minimum_policies(fixed, contribution),
             loss_ratio=pl.when(pl.col("revenue") > 0).then(
                 pure / pl.col("price") * 100
             ),

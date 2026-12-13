@@ -306,3 +306,19 @@ def test_tornado_ranks_only_pricing_drivers():
     assert "Adoption" in price_impacts(simulate())["driver"]
     assert "Target margin" not in price_impacts(simulate(margin=89))["driver"]
     assert price_impacts(simulate(adoption=0)).is_empty()
+
+
+@pytest.mark.parametrize(
+    "price, fixed, minimum",
+    [
+        (2.40, 100, 250),
+        (2.40, 100.000001, 251),
+        (2.40, 99.99, 250),
+        (2.01, 100, 10000),
+        (2.01, 100.01, 10001),
+        (2.40, 0, 1),
+    ],
+)
+def test_break_even_respects_exact_and_nearby_costs(price, fixed, minimum):
+    row = simulate(price=price, fixed=fixed, admin=2, commission=0, risk=0)
+    assert row.item(0, "minimum") == minimum
