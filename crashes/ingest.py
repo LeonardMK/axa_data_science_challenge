@@ -5,6 +5,7 @@ import csv
 import hashlib
 import json
 import logging
+from collections.abc import Iterator
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -27,17 +28,21 @@ def _verify_snapshot(path: Path, end_month: str) -> int:
     return manifest["rows"]
 
 
-def _read_snapshot(path: Path) -> pl.DataFrame:
+def _snapshot_rows(path: Path) -> Iterator[tuple[str | None, ...]]:
     with path.open(encoding="utf-8-sig", newline="") as source:
         reader = csv.reader(source, strict=True)
         if tuple(next(reader, ())) != FIELDS:
             raise ValueError("Unexpected crash CSV header")
-        rows = []
         for row in reader:
             if len(row) != len(FIELDS):
                 raise ValueError(f"{path.name}, CSV line {reader.line_num}: expected {len(FIELDS)} fields")
-            rows.append(tuple(value if value != "" else None for value in row))
-    return pl.DataFrame(rows, schema={field: pl.String for field in FIELDS}, orient="row", strict=True)
+            yield tuple(value or None for value in row)
+
+
+def _read_snapshot(path: Path) -> pl.DataFrame:
+    return pl.DataFrame(
+        list(_snapshot_rows(path)), schema={field: pl.String for field in FIELDS}, orient="row", strict=True
+    )
 
 
 def _cast_fields(crashes: pl.DataFrame) -> pl.DataFrame:
@@ -62,7 +67,7 @@ def _monthly_counts(crashes: pl.DataFrame) -> dict[str, int]:
     return dict(months.group_by("month").len().sort("month").iter_rows())
 
 
-def _validate_crashes(crashes: pl.DataFrame, months: tuple[str, ...], expected_rows: int) -> dict[str, int]:
+def _validate_records(crashes: pl.DataFrame, expected_rows: int) -> None:
     if crashes.schema != CRASH_SCHEMA:
         raise ValueError("Unexpected crash schema")
     _validate_required_fields(crashes)
@@ -70,19 +75,23 @@ def _validate_crashes(crashes: pl.DataFrame, months: tuple[str, ...], expected_r
         raise ValueError("Duplicate collision_id in crash data")
     if crashes.height != expected_rows:
         raise ValueError("Crash row count does not match the download manifest")
-    counts = _monthly_counts(crashes)
-    if counts.keys() - set(months):
+
+
+def _validate_month_coverage(counts: dict[str, int], months: tuple[str, ...]) -> None:
+    expected_months = set(months)
+    if counts.keys() - expected_months:
         raise ValueError("Crash dates outside the requested period")
-    missing = sorted(set(months) - counts.keys())
+    missing = sorted(expected_months - counts.keys())
     if missing:
         raise ValueError(f"NYPD snapshot is missing requested months: {', '.join(missing)}")
-    return counts
 
 
 def build_parquet(path: Path, snapshot: Path, months: tuple[str, ...]) -> dict[str, int]:
     expected_rows = _verify_snapshot(snapshot, months[-1])
     crashes = _cast_fields(_read_snapshot(snapshot))
-    counts = _validate_crashes(crashes, months, expected_rows)
+    _validate_records(crashes, expected_rows)
+    counts = _monthly_counts(crashes)
+    _validate_month_coverage(counts, months)
     crashes.write_parquet(path, compression="zstd", compression_level=3, statistics=True, use_pyarrow=False)
     published = pl.read_parquet(path, glob=False, hive_partitioning=False, use_pyarrow=False)
     if published.schema != CRASH_SCHEMA or not published.equals(crashes, null_equal=True):
