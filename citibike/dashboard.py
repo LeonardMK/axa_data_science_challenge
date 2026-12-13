@@ -7,6 +7,14 @@ import plotly.graph_objects as go
 import polars as pl
 from dash import Dash, Input, Output, dcc, html
 
+from .dashboard_map import (
+    DEFAULT_METRIC,
+    METRIC_LABELS,
+    color_limits,
+    coordinate_present,
+    map_view,
+)
+
 SEASON_BY_MONTH = {
     1: "Winter",
     2: "Winter",
@@ -34,22 +42,29 @@ SEASON_LABELS = {
     "Fall": "Fall · Sep–Nov",
 }
 ALL_HOURS = (0, 23)
-NYC_CENTER = {"lat": 40.733, "lon": -73.965}
-MAX_MARKER_PIXELS = 31
 FONT = "system-ui, -apple-system, BlinkMacSystemFont, sans-serif"
 INK = "#203738"
-ACCENT = "#176F60"
 
-DASHBOARD_OUTPUTS = (
-    Output("trip-map", "figure"),
+FILTER_INPUTS = (
+    Input("month-filter", "value"),
+    Input("season-filter", "value"),
+    Input("hour-filter", "value"),
+    Input("endpoint-filter", "value"),
+)
+OVERVIEW_OUTPUTS = (
     Output("hour-profile", "figure"),
     Output("month-profile", "figure"),
     Output("total-trips", "children"),
     Output("mapped-trips", "children"),
     Output("unmapped-trips", "children"),
     Output("selection-summary", "children"),
-    Output("map-heading", "children"),
 )
+MAP_OUTPUTS = (
+    Output("trip-map", "figure"),
+    Output("map-heading", "children"),
+    Output("map-description", "children"),
+)
+DEFAULT_LAYER = "grid"
 
 
 def _calendar(data: pl.DataFrame) -> pl.DataFrame:
@@ -68,23 +83,6 @@ def _calendar(data: pl.DataFrame) -> pl.DataFrame:
             .alias("season"),
         )
     )
-
-
-def _coordinate_present() -> pl.Expr:
-    return pl.col("lat").is_not_null() & pl.col("lon").is_not_null()
-
-
-def _size_reference(data: pl.DataFrame, calendar: pl.DataFrame) -> float:
-    full_day_cells = (
-        data.filter(_coordinate_present())
-        .group_by("month", "endpoint", "lat", "lon")
-        .agg(pl.col("trip_count").sum())
-        .join(calendar.select("month", "days"), on="month", how="inner")
-    )
-    largest_daily_volume = full_day_cells.select(
-        (pl.col("trip_count") / pl.col("days")).max()
-    ).item()
-    return 2 * (largest_daily_volume or 1) / MAX_MARKER_PIXELS**2
 
 
 def _selected_calendar(
@@ -108,47 +106,6 @@ def _empty_annotation(figure: go.Figure, label: str) -> None:
         borderpad=10,
         font={"color": INK, "family": FONT, "size": 13},
     )
-
-
-def _map_figure(
-    trips: pl.DataFrame, days: int, size_reference: float, endpoint: str
-) -> go.Figure:
-    cells = (
-        trips.filter(_coordinate_present())
-        .group_by("lat", "lon")
-        .agg(pl.col("trip_count").sum())
-        .with_columns((pl.col("trip_count") / max(days, 1)).alias("trips_per_day"))
-        .sort("trips_per_day", "lat", "lon", descending=[True, False, False])
-    )
-    points = go.Scattermap(
-        mode="markers",
-        lat=cells["lat"].to_list(),
-        lon=cells["lon"].to_list(),
-        customdata=cells.select("trip_count", "trips_per_day").rows(),
-        marker={
-            "color": ACCENT,
-            "opacity": 0.63,
-            "size": cells["trips_per_day"].to_list(),
-            "sizemode": "area",
-            "sizemin": 2.5,
-            "sizeref": size_reference,
-        },
-        hovertemplate=(
-            f"<b>Trip {endpoint}s in this cell</b><br>"
-            "%{customdata[1]:,.1f} per day<br>"
-            "%{customdata[0]:,} trips<extra></extra>"
-        ),
-    )
-    figure = go.Figure(data=[points])
-    figure.update_layout(
-        map={"style": "carto-positron", "center": NYC_CENTER, "zoom": 10.1},
-        margin={"l": 0, "r": 0, "t": 0, "b": 0},
-        hoverlabel={"bgcolor": "#FFFFFF", "font": {"family": FONT, "color": INK}},
-        uirevision="nyc-map",
-    )
-    if cells.is_empty():
-        _empty_annotation(figure, "No mappable trips for this selection.")
-    return figure
 
 
 def _chart(figure: go.Figure, y_title: str) -> go.Figure:
@@ -272,35 +229,37 @@ def _selection_summary(calendar: pl.DataFrame, days: int) -> str:
     return f"{days:,} calendar days in the selected months"
 
 
-def _dashboard_view(
+def _filtered_scope(
     data: pl.DataFrame,
     calendar: pl.DataFrame,
-    size_reference: float,
     months: list[str] | None,
     seasons: list[str] | None,
     hours: Sequence[int],
     endpoint: str,
-) -> tuple:
+) -> tuple[pl.DataFrame, pl.DataFrame]:
     selected = _selected_calendar(calendar, months, seasons)
     trips = data.filter(
         pl.col("endpoint") == endpoint,
         pl.col("hour").is_between(hours[0], hours[1], closed="both"),
     ).join(selected.select("month", "season"), on="month", how="inner")
+    return trips, selected
+
+
+def _overview_view(
+    trips: pl.DataFrame, selected: pl.DataFrame, hours: Sequence[int]
+) -> tuple:
     total, mapped, unmapped = trips.select(
         pl.col("trip_count").sum().alias("total"),
-        pl.col("trip_count").filter(_coordinate_present()).sum().alias("mapped"),
-        pl.col("trip_count").filter(~_coordinate_present()).sum().alias("unmapped"),
+        pl.col("trip_count").filter(coordinate_present()).sum().alias("mapped"),
+        pl.col("trip_count").filter(~coordinate_present()).sum().alias("unmapped"),
     ).row(0)
-    days = selected["days"].sum()
     return (
-        _map_figure(trips, days, size_reference, endpoint),
         _hour_figure(trips, selected, hours),
         _month_figure(trips, selected),
         f"{total:,}",
         f"{mapped:,}",
         f"{unmapped:,}",
-        _selection_summary(selected, days),
-        f"Trip {endpoint}s by location",
+        _selection_summary(selected, selected["days"].sum()),
     )
 
 
@@ -399,35 +358,71 @@ def _graph(
     )
 
 
-def _map_panel(figure: go.Figure, heading: str) -> html.Section:
+def _map_toggle(
+    label: str, element_id: str, options: dict[str, str], selected: str
+) -> html.Fieldset:
+    return html.Fieldset(
+        [
+            html.Legend(label, className="control-label"),
+            dcc.RadioItems(
+                id=element_id,
+                options=[
+                    {"label": label, "value": key} for key, label in options.items()
+                ],
+                value=selected,
+                inline=True,
+                className="map-toggle",
+            ),
+        ],
+        className="map-choice",
+    )
+
+
+def _map_panel(figure: go.Figure, heading: str, description: str) -> html.Section:
     return html.Section(
         [
             html.Div(
                 [
+                    html.H2(heading, id="map-heading"),
                     html.Div(
                         [
-                            html.H2(heading, id="map-heading"),
-                            html.P(
-                                "Circle size represents trips per day in each 0.005° cell."
+                            _map_toggle(
+                                "Endpoint",
+                                "endpoint-filter",
+                                {"start": "Starts", "end": "Ends"},
+                                "start",
                             ),
-                        ]
-                    ),
-                    html.Fieldset(
-                        [
-                            html.Legend("Map endpoint", className="visually-hidden"),
-                            dcc.RadioItems(
-                                id="endpoint-filter",
-                                options=[
-                                    {"label": "Starts", "value": "start"},
-                                    {"label": "Ends", "value": "end"},
+                            _map_toggle(
+                                "View",
+                                "map-layer",
+                                {"grid": "Grid", "heatmap": "Heatmap"},
+                                DEFAULT_LAYER,
+                            ),
+                            html.Div(
+                                [
+                                    html.Label(
+                                        "Color by",
+                                        htmlFor="map-metric",
+                                        className="control-label",
+                                    ),
+                                    dcc.Dropdown(
+                                        id="map-metric",
+                                        options=[
+                                            {"label": label, "value": value}
+                                            for value, label in METRIC_LABELS.items()
+                                        ],
+                                        value=DEFAULT_METRIC,
+                                        multi=False,
+                                        clearable=False,
+                                        searchable=False,
+                                    ),
                                 ],
-                                value="start",
-                                inline=True,
-                                className="endpoint-toggle",
+                                className="filter-control map-metric-control",
                             ),
                         ],
-                        className="endpoint-control",
+                        className="map-controls",
                     ),
+                    html.P(description, id="map-description"),
                 ],
                 className="panel-heading map-heading",
             ),
@@ -455,8 +450,10 @@ def _chart_panel(
     )
 
 
-def _layout(calendar: pl.DataFrame, initial: tuple) -> html.Main:
-    map_view, hourly, monthly, total, mapped, unmapped, summary, map_heading = initial
+def _layout(
+    calendar: pl.DataFrame, initial_map: tuple, initial_overview: tuple
+) -> html.Main:
+    hourly, monthly, total, mapped, unmapped, summary = initial_overview
     return html.Main(
         [
             html.Header(
@@ -492,7 +489,7 @@ def _layout(calendar: pl.DataFrame, initial: tuple) -> html.Main:
                     ),
                     html.Div(
                         [
-                            _map_panel(map_view, map_heading),
+                            _map_panel(*initial_map),
                             html.Div(
                                 [
                                     _chart_panel(
@@ -523,7 +520,8 @@ def _layout(calendar: pl.DataFrame, initial: tuple) -> html.Main:
 def create_app(data: pl.DataFrame) -> Dash:
     """Create the dashboard from the prepared trip aggregates."""
     calendar = _calendar(data)
-    size_reference = _size_reference(data, calendar)
+    limits = color_limits(data, calendar)
+    trips, selected = _filtered_scope(data, calendar, [], [], ALL_HOURS, "start")
     app = Dash(
         __name__,
         title="Citi Bike trip explorer",
@@ -532,25 +530,47 @@ def create_app(data: pl.DataFrame) -> Dash:
     )
     app.layout = _layout(
         calendar,
-        _dashboard_view(data, calendar, size_reference, [], [], ALL_HOURS, "start"),
+        map_view(
+            trips,
+            selected["days"].sum(),
+            limits,
+            "start",
+            DEFAULT_METRIC,
+            DEFAULT_LAYER,
+        ),
+        _overview_view(trips, selected, ALL_HOURS),
     )
 
-    @app.callback(
-        *DASHBOARD_OUTPUTS,
-        Input("month-filter", "value"),
-        Input("season-filter", "value"),
-        Input("hour-filter", "value"),
-        Input("endpoint-filter", "value"),
-        prevent_initial_call=True,
-    )
-    def redraw(
+    @app.callback(*OVERVIEW_OUTPUTS, *FILTER_INPUTS, prevent_initial_call=True)
+    def redraw_overview(
         months: list[str] | None,
         seasons: list[str] | None,
         hours: Sequence[int],
         endpoint: str,
     ) -> tuple:
-        return _dashboard_view(
-            data, calendar, size_reference, months, seasons, hours, endpoint
+        trips, selected = _filtered_scope(
+            data, calendar, months, seasons, hours, endpoint
         )
+        return _overview_view(trips, selected, hours)
+
+    @app.callback(
+        *MAP_OUTPUTS,
+        *FILTER_INPUTS,
+        Input("map-metric", "value"),
+        Input("map-layer", "value"),
+        prevent_initial_call=True,
+    )
+    def redraw_map(
+        months: list[str] | None,
+        seasons: list[str] | None,
+        hours: Sequence[int],
+        endpoint: str,
+        metric: str,
+        layer: str,
+    ) -> tuple:
+        trips, selected = _filtered_scope(
+            data, calendar, months, seasons, hours, endpoint
+        )
+        return map_view(trips, selected["days"].sum(), limits, endpoint, metric, layer)
 
     return app

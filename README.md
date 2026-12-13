@@ -37,13 +37,17 @@ Once the import has published `data/trips.sqlite`, prepare the dashboard data an
 .venv/bin/python -m citibike.dashboard_cli serve --data data/dashboard.parquet
 ```
 
-Open [the local dashboard](http://127.0.0.1:8050). The browser needs internet access to load the CARTO basemap. The dashboard reads the prepared Parquet file at startup. Run `prepare` again and restart `serve` after changing the SQLite data or the analysis period. If the import exits before publishing a database, check its error before running `prepare`.
+Open the dashboard in your browser. The browser needs internet access to load the CARTO basemap. If the import exits before publishing a database, check its error before running `prepare`. [Local dashboard](http://127.0.0.1:8050)
+
+At startup, `serve` reads the prepared Parquet file once with Polars. The Dash callback closes over that DataFrame and keeps the aggregates in server memory. Changing a filter reaggregates the matching rows in memory and sends the updated figures and summary metrics to the browser. Each server process loads its own copy. Run `prepare` again after changing the SQLite data or analysis period, then restart `serve` to load the new aggregates.
 
 The default window covers December 2025 through November 2026. Override `--end-month YYYY-MM` to use the twelve months through a different end month. Pass both `--start-month YYYY-MM` and `--end-month YYYY-MM` for an explicit inclusive window. Use complete calendar months for daily comparison. Preparation reads SQLite without modifying it and requires at least one trip start in every requested month.
 
 Month, season and hour filters apply together to trip starts in New York local time, including when the map displays arrivals. Seasons are December–February, March–May, June–August and September–November. Hourly profiles show trips per selected calendar day in each season. Monthly bars use the number of calendar days in each month, so totals from months of different lengths are comparable. The trip count shows the absolute volume selected by all filters.
 
-The map groups endpoint coordinates into fixed 0.005° cells. Larger circles indicate more trips per selected calendar day on a common scale across filters. Hover over a cell to see its daily rate and absolute count. The mapped and unmapped totals refer to the displayed endpoint. Trips with missing coordinates or coordinates outside the greater New York extent still contribute to the trip total and time charts. The map shows where rides began or ended and supports analysis of trip volumes.
+The map groups endpoint coordinates into fixed 0.005° cells. The grid colors each cell by trip count, trips per selected calendar day, or percentage of all selected trips. The grid uses a fixed color scale for each metric across filter changes. In the percentage view, the legend marks the threshold for the darkest color. Hover shows the cell's values, including percentages above that threshold. The smoothed heatmap shows broader patterns, and its intensity varies with zoom.
+
+The mapped and unmapped totals refer to the displayed endpoint. Trips with missing coordinates or coordinates outside the greater New York extent still contribute to the trip total, the time charts, and the denominator for percentage of selected trips.
 
 ## Tests
 
