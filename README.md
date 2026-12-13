@@ -28,3 +28,16 @@ Run the import tests with Python 3.13. The fixtures are generated locally.
 ```bash
 python3 -m unittest discover -s tests -v
 ```
+
+## Import NYPD collision data
+
+Download the official complete crash snapshot and then build the database offline:
+
+```bash
+python3 -m crashes.download --data-dir data
+python3 -m crashes.ingest --data-dir data
+```
+
+The default window is December 2025 through November 2026; pass the same `--end-month YYYY-MM` convention as the trip import to select another twelve-month period. All collision types in the window are included. The download replaces the cached snapshot with a fresh NYPD export and records the source URL, retrieval time, size, and SHA-256 in `data/crashes/snapshot.json`. The offline import checks the snapshot against this manifest, retains source values including NULLs, checks monthly coverage and SQLite integrity, and atomically publishes `data/crashes.sqlite` only after a successful build. `collision_id` is the primary key. `crash_date`, `crash_time`, `collision_id`, and all eight injury and fatality counts are required; the remaining fields accept NULL, based on the observed challenge-period source snapshot. Missing required values or duplicate IDs stop publication. The snapshot can change when NYPD revises reports; download again before rebuilding to include corrections.
+
+The `crashes` table contains one row per reported collision and all 29 fields. Dates use ISO text, coordinates use REAL, counts use INTEGER, and the remaining source fields use TEXT. The LOCATION value is kept as source text. Attach `crashes.sqlite` to a connection to `trips.sqlite` to query both datasets. Neither dataset identifies which collision involved a particular Citi Bike ride.
