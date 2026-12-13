@@ -2,6 +2,7 @@ from datetime import date
 
 import polars as pl
 import pytest
+from dash import no_update
 
 from src.app.crash_overlay import CRASH_FIELDS, OUTCOME_FIELDS, load_insurance_crashes
 from src.app.dashboard import create_app
@@ -200,19 +201,89 @@ def test_dashboard_with_reports(tmp_path, reports):
             if prefix in k
         )
 
-    assert callback("portfolio-view")("Insurance Simulator") == (True, True, False)
+    for changed, selected, fragment, expected in (
+        ("view-location.hash", "portfolio", "#pricing", "pricing"),
+        ("view-location.hash", "pricing", "#unknown", "portfolio"),
+        ("view-location.hash", "pricing", None, "portfolio"),
+        ("views.value", "risk", "#pricing", "risk"),
+    ):
+        navigation = post_navigation(app, changed, selected, fragment)
+        assert navigation["views"]["value"] == expected
+        if changed == "views.value":
+            assert navigation["view-location"]["hash"] == "#risk"
+
     reset = callback("geography.value")(1)
     assert reset == (CITY, *DEFAULTS.values())
     calculate = callback("scenario-results")
     assert calculate(LOCAL, *reset[1:-1])[0].children
-    assert calculate(CITY, 100, 0, *reset[3:-1]).role == "alert"
-    assert calculate(CITY, 0, 0, *reset[3:-1])[0].children
+
+    price_keys = [key for key in DEFAULTS if key != "price"]
+
+    def calculate_changes(**changes):
+        settings = DEFAULTS | changes
+        return calculate(CITY, *(settings[key] for key in price_keys))
+
+    unavailable = calculate_changes(fixed=100, adoption=0)
+    assert unavailable[:2] == (no_update, no_update)
+    assert "Enter positive adoption" in unavailable[2]
+    assert calculate_changes(fixed=0, adoption=0)[0].children
+
+    for value in (None, 120):
+        invalid = calculate_changes(adoption=value)
+        assert invalid[:2] == (no_update, no_update)
+        assert "Check the highlighted fields" in invalid[2]
+        assert (
+            invalid[3 + price_keys.index("adoption")]
+            == "Enter a value between 0 and 100%."
+        )
+    invalid = calculate_changes(commission=95)
+    assert "Commission and margin" in invalid[3 + price_keys.index("margin")]
+    overflow = calculate_changes(cost0=1e300)
+    assert overflow[:2] == (no_update, no_update)
+    assert "Inputs exceed the supported numerical range." in overflow[2]
+
     portfolio_callback = callback("portfolio-estimates")
-    assert portfolio_callback(*reset)[0].children
-    assert portfolio_callback(*reset[:-1], None).role == "alert"
+    assert portfolio_callback(*reset)[0][0].children
+    assert portfolio_callback(*reset[:-1], None) == (
+        no_update,
+        "Portfolio estimates have not updated. Check the highlighted fields.",
+        "Enter a non-negative number.",
+    )
+    retail_overflow = portfolio_callback(*reset[:-1], 1e308)
+    assert retail_overflow[0] is no_update
+    assert "Inputs exceed the supported numerical range." in retail_overflow[1]
+    pricing = next(
+        item
+        for key, item in app.callback_map.items()
+        if "scenario-summary.children" in key
+    )
+    assert "input-price" not in {item["id"] for item in pricing["inputs"]}
     assert b"Estimated annual premium" in response.data
     assert b"Advanced assumptions" in response.data
     assert b"impact-axis" in response.data
+
+
+def post_navigation(app, changed, selected, fragment):
+    output = next(key for key in app.callback_map if "view-location.hash" in key)
+    with app.server.test_client() as client:
+        response = client.post(
+            "/_dash-update-component",
+            json={
+                "output": output,
+                "outputs": [
+                    {"id": "views", "property": "value"},
+                    {"id": "view-location", "property": "hash"},
+                ],
+                "inputs": [
+                    {"id": "views", "property": "value", "value": selected},
+                    {"id": "view-location", "property": "hash", "value": fragment},
+                ],
+                "state": [],
+                "changedPropIds": [changed],
+            },
+        )
+    assert response.status_code == 200
+    return response.get_json()["response"]
 
 
 @pytest.mark.parametrize("explicit", [True, False])

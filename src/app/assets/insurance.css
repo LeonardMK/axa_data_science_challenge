@@ -3,7 +3,28 @@
     border: 1px solid var(--border);
     border-radius: 12px;
 }
-.annual-nav {display: flex; padding: 6px; flex-wrap: wrap; gap: 5px;}
+.annual {
+    --annual-nav-height: 56px;
+    --annual-nav-gap: 8px;
+}
+
+.annual-nav {
+    position: sticky;
+    inset-block-start: var(--annual-nav-gap);
+    z-index: 4;
+    display: grid;
+    grid-template-columns: repeat(3, max-content);
+    min-height: var(--annual-nav-height);
+    padding: 6px;
+    gap: 5px;
+}
+
+#views label {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+}
 #views label, .scenario-controls button {
     border: none;
     border-radius: 8px;
@@ -40,7 +61,25 @@
 .risk-columns {grid-template-columns: 4fr 5fr; gap: 26px;}
 .scenario-grid {grid-template-columns: minmax(300px,1fr) minmax(0,2.4fr); align-items: start; gap: 24px;}
 .risk-columns section {min-width: 0;}
-.scenario-grid .annual-cards {margin-top: 0; grid-template-columns: repeat(2,minmax(0,1fr));}
+.scenario-summary {
+    position: sticky;
+    inset-block-start: calc(var(--annual-nav-height) + 2 * var(--annual-nav-gap));
+    z-index: 3;
+    background: var(--background);
+    padding-block: 4px;
+}
+
+#scenario-feedback,
+.portfolio-panel #portfolio-feedback {
+    color: var(--crash-series);
+    margin-block-start: 6px;
+    font-size: 14px;
+}
+
+#scenario-feedback:empty,
+#portfolio-feedback:empty {
+    display: none;
+}
 .annual-table {overflow-x: auto;}
 .annual-table table {width: 100%; border-collapse: collapse; text-align: right; font-size: 14px;}
 .annual-table th, .annual-table td {padding: 11px 13px; white-space: nowrap;}
@@ -54,7 +93,24 @@
 .scenario-field {display: grid; grid-template-columns: 1fr 100px; gap: 10px; align-items: center; margin-block: 12px; font-size: 14px;}
 .scenario-field input {min-width: 0; width: 100%; padding: 9px; border: 1px solid var(--border); border-radius: 6px; font: inherit; color: var(--ink);}
 #scenario-results .decision {border-left: 4px solid var(--accent); color: var(--brand-blue); font-weight: 600;}
-#scenario-results [role=alert] {color: var(--crash-series);}
+.scenario-error {
+    display: block;
+    margin-block-start: 4px;
+    color: var(--crash-series);
+    font-weight: 650;
+}
+
+.scenario-error:empty {
+    margin: 0;
+}
+
+.scenario-field:has(.scenario-error:not(:empty)) input {
+    border-color: var(--crash-series);
+}
+
+#pricing-view :is(input, summary, button) {
+    scroll-margin-block-start: 12rem;
+}
 @media (max-width: 1050px) {
     .risk-columns, .scenario-grid {grid-template-columns: minmax(0,1fr);}
 }
@@ -62,7 +118,8 @@
     .annual-cards {grid-template-columns: 1fr;}
 }
 @media (max-width: 550px) {
-    #views label {font-size: 13px; padding: 8px;}
+    .annual-nav {grid-template-columns: repeat(3, minmax(0, 1fr));}
+    #views label {font-size: 13px; padding: 4px;}
     .annual-cards {gap: 8px;}
     .annual-cards > div {padding: 12px;}
 }
@@ -74,13 +131,20 @@
     margin-bottom: 16px;
 }
 .premium {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    align-items: baseline;
+    gap: 4px 16px;
+    margin: 0;
+    padding: 8px 12px;
     text-align: center;
     background: var(--brand-blue);
     color: var(--surface);
 }
-.premium h3 {margin: 0; font-size: 17px;}
-.premium-value {font: bold clamp(42px,5vw,68px) Georgia,serif; margin: 8px 0; overflow-wrap: anywhere;}
-#scenario-results .premium p {color: var(--header-copy); margin: 12px auto 0; font-size: 13px; max-width: 70ch;}
+.premium h3 {margin: 0; font-size: 15px;}
+.premium-value {font: bold clamp(24px, 3vw, 36px) Georgia, serif; overflow-wrap: anywhere;}
+.premium-interval {color: var(--header-copy); font-size: 13px;}
 #scenario-results .annual-table tr:last-child {color: var(--brand-blue); font-weight: bold;}
 .portfolio-panel summary {font-weight: bold; color: var(--brand-blue); cursor: pointer;}
 .portfolio-panel p {color: var(--muted); line-height: 1.5; margin: 14px 0;}
@@ -105,7 +169,6 @@
     .impact-axis {height: 26px;}
     #scenario-results .annual-table td {white-space: normal; overflow-wrap: anywhere;}
 }
-@media (max-width: 1050px) {
-    .scenario-grid > div, #scenario-results {display: contents;}
-    #scenario-results .premium {order: -1; margin-bottom: 0;}
+@media (max-height: 360px) {
+    .scenario-summary {position: static;}
 }

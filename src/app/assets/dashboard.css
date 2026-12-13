@@ -80,6 +80,29 @@ dd {
     min-width: 0;
 }
 
+.month-control-heading {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: 0 12px;
+}
+
+.reset-months {
+    border: 0;
+    padding: 4px 2px;
+    background: transparent;
+    color: var(--brand-blue);
+    font: inherit;
+    font-size: 13px;
+    text-decoration: underline;
+    cursor: pointer;
+}
+
+.reset-months:hover {
+    color: var(--accent);
+}
+
 .control-label {
     display: block;
     margin-bottom: 6px;
