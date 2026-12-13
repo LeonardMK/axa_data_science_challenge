@@ -87,11 +87,6 @@ def prepare_crashes(crashes: pl.DataFrame, months: list[str]) -> pl.DataFrame:
     )
 
 
-def crash_totals(crashes: pl.DataFrame) -> tuple[str, str, str]:
-    counts = crashes.select(pl.col(*CRASH_MEASURES).sum()).row(0)
-    return tuple(f"{count:,}" for count in counts)
-
-
 def crash_cells(crashes: pl.DataFrame) -> pl.DataFrame:
     return (
         crashes.filter(pl.col("coordinate_status") == "mapped")
