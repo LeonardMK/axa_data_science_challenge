@@ -36,6 +36,7 @@ OVERVIEW_OUTPUTS = (
 MAP_OUTPUTS = (
     Output("trip-map", "figure"),
     Output("map-description", "children"),
+    Output("map-legend", "children"),
 )
 
 
@@ -415,7 +416,7 @@ def _crash_layer_control() -> dcc.Checklist:
 
 
 def _map_panel(
-    figure: go.Figure, description: str, crashes: pl.DataFrame | None
+    figure: go.Figure, description: str, legend: list, crashes: pl.DataFrame | None
 ) -> html.Section:
     return html.Section(
         [
@@ -465,6 +466,13 @@ def _map_panel(
                     html.P(description, id="map-description", role="status"),
                 ],
                 className="panel-heading map-heading",
+            ),
+            html.Div(
+                legend,
+                id="map-legend",
+                className="map-legend",
+                role="group",
+                **{"aria-label": "Map legend"},
             ),
             _graph("trip-map", figure, "map-graph", scroll_zoom=True),
             *([_crash_details(crashes)] if crashes is not None else []),
@@ -566,6 +574,51 @@ def _layout(
     )
 
 
+def _map_legend(figure: go.Figure, show_crashes: bool) -> list:
+    trip_trace = figure.data[0]
+    scale = trip_trace.colorbar
+    gradient = ", ".join(
+        f"{color} {offset:.2%}" for offset, color in trip_trace.colorscale
+    )
+    entries = [
+        html.Div(
+            [
+                html.Span(scale.title.text, className="map-legend-label"),
+                html.Div(
+                    className="map-legend-ramp",
+                    style={"background": f"linear-gradient(to right, {gradient})"},
+                    **{"aria-hidden": "true"},
+                ),
+                html.Div(
+                    [
+                        html.Span(label, style={"left": f"{position:.2%}"})
+                        for position, label in zip(
+                            scale.tickvals, scale.ticktext, strict=True
+                        )
+                    ],
+                    className="map-legend-ticks",
+                ),
+            ],
+            className="map-legend-scale",
+        ),
+    ]
+    if show_crashes:
+        entries.append(
+            html.Div(
+                [
+                    html.Span(
+                        className="map-legend-dot",
+                        style={"backgroundColor": CRASH_COLOR},
+                        **{"aria-hidden": "true"},
+                    ),
+                    CRASH_LABELS[0],
+                ],
+                className="map-legend-crashes",
+            )
+        )
+    return entries
+
+
 def _map_view(
     trips: pl.DataFrame,
     days: int,
@@ -583,12 +636,12 @@ def _map_view(
         description += f" Crashes omitted from the map for invalid or missing coordinates: {unmapped:,}."
         if show_crashes:
             cells = crash_cells(crashes)
-    return (
-        map_figure(
-            trips, days, limits, metric, crashes=cells, selected_cell=selected_cell
-        ),
-        description,
+    figure = map_figure(
+        trips, days, limits, metric, crashes=cells, selected_cell=selected_cell
     )
+    legend = _map_legend(figure, crashes is not None and show_crashes)
+    figure.data[0].showscale = False
+    return figure, description, legend
 
 
 def _click_cell(click: dict | None) -> list[float] | None:
