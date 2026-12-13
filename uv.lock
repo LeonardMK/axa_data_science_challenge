@@ -16,13 +16,9 @@ name = "axa-data-science-challenge"
 version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
-    { name = "polars" },
-]
-
-[package.optional-dependencies]
-dashboard = [
     { name = "dash" },
     { name = "plotly" },
+    { name = "polars" },
 ]
 
 [package.dev-dependencies]
@@ -36,11 +32,10 @@ dev = [
 
 [package.metadata]
 requires-dist = [
-    { name = "dash", marker = "extra == 'dashboard'", specifier = "==4.5.2" },
-    { name = "plotly", marker = "extra == 'dashboard'", specifier = "==7.2.0" },
+    { name = "dash", specifier = "==4.5.2" },
+    { name = "plotly", specifier = "==7.2.0" },
     { name = "polars", specifier = "==1.36.1" },
 ]
-provides-extras = ["dashboard"]
 
 [package.metadata.requires-dev]
 dev = [

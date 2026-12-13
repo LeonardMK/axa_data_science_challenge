@@ -2,10 +2,7 @@
 name = "axa-data-science-challenge"
 version = "0.1.0"
 requires-python = ">=3.13,<3.14"
-dependencies = ["polars==1.36.1"]
-
-[project.optional-dependencies]
-dashboard = ["dash==4.5.2", "plotly==7.2.0"]
+dependencies = ["dash==4.5.2", "plotly==7.2.0", "polars==1.36.1"]
 
 [dependency-groups]
 dev = [
@@ -30,5 +27,5 @@ extend-select = ["I"]
 testpaths = ["tests"]
 
 [tool.coverage.run]
-source = ["src", "scripts", "main"]
+source = ["src", "scripts"]
 data_file = ".pytest_cache/crap.coverage"

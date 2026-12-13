@@ -13,17 +13,28 @@ def test_application_name():
 
 
 def test_main_shows_dashboard_commands(monkeypatch, capsys):
-    monkeypatch.setattr(sys, "argv", ["main.py", "--help"])
+    monkeypatch.setattr(sys, "argv", ["src.main", "--help"])
     with pytest.raises(SystemExit) as result:
-        run_module("main", run_name="__main__")
+        run_module("src.main", run_name="__main__")
     assert result.value.code == 0
     assert "prepare" in capsys.readouterr().out
+
+
+def test_running_main_without_arguments_starts_dashboard(monkeypatch):
+    from unittest.mock import patch
+
+    monkeypatch.setattr(sys, "argv", ["src.main"])
+    with patch("src.app.cli._serve") as serve:
+        run_module("src.main", run_name="__main__")
+    serve.assert_called_once_with(
+        Path("data/dashboard.parquet"), "127.0.0.1", 8050, Path("data/crashes.parquet")
+    )
 
 
 @pytest.mark.parametrize(
     ("command", "expected_help"),
     [
-        (["main.py", "serve"], "--data"),
+        (["-m", "src.main", "serve"], "data/dashboard.parquet"),
         (["-m", "src.trips.download"], "--data-dir"),
         (["-m", "src.trips.ingest"], "--data-dir"),
         (["-m", "src.crashes.download"], "--data-dir"),
