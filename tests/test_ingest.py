@@ -96,6 +96,30 @@ class ImportTest(TestCase):
             ).fetchone()
             self.assertEqual(source_month, ("2025-12",))
 
+    def test_numeric_station_id_variants_only_apply_to_duplicate_rides(self):
+        for month in self.months:
+            self.write_archive(month, [month])
+        with ZipFile(self.cache / "202512-citibike-tripdata.zip") as source:
+            first_ride = source.read("trips_1.csv")
+        with ZipFile(self.cache / "202601-citibike-tripdata.zip", "a") as next_month:
+            next_month.writestr("overlap.csv", first_ride.replace(b"001.20", b"001.2"))
+        database = run_import(DEFAULT_END_MONTH, self.data)
+        with closing(sqlite3.connect(database)) as connection:
+            stored = connection.execute(
+                "SELECT start_station_id, source_month FROM trips WHERE ride_id = '2025-12'"
+            ).fetchone()
+            self.assertEqual(stored, ("001.20", "2025-12"))
+
+    def test_different_nonnumeric_station_ids_remain_conflicts(self):
+        for month in self.months:
+            self.write_archive(month, [month])
+        with ZipFile(self.cache / "202512-citibike-tripdata.zip") as source:
+            first_ride = source.read("trips_1.csv")
+        with ZipFile(self.cache / "202601-citibike-tripdata.zip", "a") as next_month:
+            next_month.writestr("overlap.csv", first_ride.replace(b"001.20", b"SYS038"))
+        with self.assertRaisesRegex(ValueError, "conflicting duplicate ride_id"):
+            run_import(DEFAULT_END_MONTH, self.data)
+
     def test_cross_archive_duplicate_without_start_month_copy_blocks_publication(self):
         for month in self.months:
             self.write_archive(month, [month])

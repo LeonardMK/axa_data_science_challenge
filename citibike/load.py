@@ -3,6 +3,7 @@
 import csv
 import io
 import logging
+import math
 import sqlite3
 import zlib
 from collections import Counter
@@ -149,9 +150,21 @@ def _matching_trip_fields(first: sqlite3.Row, second: sqlite3.Row) -> bool:
     return all(
         _matching_coordinate(first[field], second[field])
         if field in ("start_lat", "end_lat")
+        else _matching_station_id(first[field], second[field])
+        if field in ("start_station_id", "end_station_id")
         else first[field] == second[field]
         for field in SOURCE_COLUMNS
     )
+
+
+def _matching_station_id(first: str | None, second: str | None) -> bool:
+    if first == second:
+        return True
+    try:
+        left, right = float(first), float(second)
+    except (ValueError, TypeError):
+        return False
+    return math.isfinite(left) and left == right
 
 
 def _matching_coordinate(first: float | None, second: float | None) -> bool:
