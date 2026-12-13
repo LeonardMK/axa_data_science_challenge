@@ -70,3 +70,42 @@ def test_duplicate_collision_id_fails(tmp_path):
     make_snapshot(tmp_path, lambda row: row.__setitem__(23, "1"))
     with pytest.raises(ValueError, match="UNIQUE"):
         run_import(tmp_path, "2026-11")
+
+
+def test_download_records_snapshot_metadata(tmp_path, monkeypatch):
+    import io
+
+    from crashes import download
+
+    stream = io.StringIO(newline="")
+    csv.writer(stream).writerow(SOURCE_COLUMNS)
+    payload = stream.getvalue().encode("utf-8")
+
+    class Response(io.BytesIO):
+        status = 200
+        headers = {"Content-Length": str(len(payload))}
+
+    monkeypatch.setattr(download, "urlopen", lambda url, timeout: Response(payload))
+    path = download.download_snapshot(tmp_path)
+    manifest = json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+    assert path.read_bytes() == payload
+    assert manifest["sha256"] == hashlib.sha256(payload).hexdigest()
+    assert manifest["bytes"] == len(payload)
+
+
+def test_download_rejects_truncated_file_without_replacing_snapshot(tmp_path, monkeypatch):
+    import io
+
+    from crashes import download
+
+    previous = make_snapshot(tmp_path)
+    contents = previous.read_bytes()
+
+    class Response(io.BytesIO):
+        status = 200
+        headers = {"Content-Length": "20"}
+
+    monkeypatch.setattr(download, "urlopen", lambda url, timeout: Response(b"incomplete"))
+    with pytest.raises(ValueError, match="Incomplete download"):
+        download.download_snapshot(tmp_path)
+    assert previous.read_bytes() == contents
