@@ -21,10 +21,35 @@ The download script runs separately. The import command uses local ZIP files onl
 
 Git excludes the contents of `data/`. Future MLflow runs will use a separate metadata database at `data/mlflow/tracking.sqlite` and their own artifact directory. [MLflow documentation](https://mlflow.org/docs/latest/ml/tracking/tutorials/local-database/)
 
-## Tests
+## Explore trip activity
 
-Run the import tests with Python 3.13. The fixtures are generated locally.
+Create a Python 3.13 environment from the repository root and install the dashboard dependencies.
 
 ```bash
-python3 -m unittest discover -s tests -v
+python3 -m venv .venv
+.venv/bin/python -m pip install -r requirements-dashboard.txt
+```
+
+Once the import has published `data/trips.sqlite`, prepare the dashboard data and start the app.
+
+```bash
+.venv/bin/python -m citibike.dashboard_cli prepare --database data/trips.sqlite --output data/dashboard.parquet
+.venv/bin/python -m citibike.dashboard_cli serve --data data/dashboard.parquet
+```
+
+Open [the local dashboard](http://127.0.0.1:8050). The browser needs internet access to load the CARTO basemap. The dashboard reads the prepared Parquet file at startup. Run `prepare` again and restart `serve` after changing the SQLite data or the analysis period. If the import exits before publishing a database, check its error before running `prepare`.
+
+The default window covers December 2025 through November 2026. Override `--end-month YYYY-MM` to use the twelve months through a different end month. Pass both `--start-month YYYY-MM` and `--end-month YYYY-MM` for an explicit inclusive window. Use complete calendar months for daily comparison. Preparation reads SQLite without modifying it and requires at least one trip start in every requested month.
+
+Month, season and hour filters apply together to trip starts in New York local time, including when the map displays arrivals. Seasons are December–February, March–May, June–August and September–November. Hourly profiles show trips per selected calendar day in each season. Monthly bars use the number of calendar days in each month, so totals from months of different lengths are comparable. The trip count shows the absolute volume selected by all filters.
+
+The map groups endpoint coordinates into fixed 0.005° cells. Larger circles indicate more trips per selected calendar day on a common scale across filters. Hover over a cell to see its daily rate and absolute count. The mapped and unmapped totals refer to the displayed endpoint. Trips with missing coordinates or coordinates outside the greater New York extent still contribute to the trip total and time charts. The map shows where rides began or ended and supports analysis of trip volumes.
+
+## Tests
+
+Install the development tools into the same environment and run the test suite. The fixtures are generated locally.
+
+```bash
+.venv/bin/python -m pip install -r requirements-dev.txt
+.venv/bin/python -m pytest
 ```
