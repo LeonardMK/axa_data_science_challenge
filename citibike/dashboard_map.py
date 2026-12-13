@@ -15,6 +15,7 @@ DEFAULT_METRIC = "trips_per_day"
 SHARE_CAP_QUANTILE = 0.9
 MINIMUM_SHARE_CAP = 0.005
 NYC_CENTER = {"lat": 40.733, "lon": -73.965}
+MAX_CRASH_MARKER_SIZE = 14
 RAMP = ["#effaf2", "#a9dfca", "#60b9a4", "#237f81", "#123856"]
 
 
@@ -192,8 +193,8 @@ def _crash_markers(cells: pl.DataFrame) -> go.Scattermap:
         marker={
             "size": counts.to_list(),
             "sizemode": "area",
-            "sizeref": 2 * max(counts.max() or 0, 1) / 30**2,
-            "sizemin": 4,
+            "sizeref": 2 * max(counts.max() or 0, 1) / MAX_CRASH_MARKER_SIZE**2,
+            "sizemin": 3,
             "opacity": 0.85,
             "color": CRASH_COLOR,
         },

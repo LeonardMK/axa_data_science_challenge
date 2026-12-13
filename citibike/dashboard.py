@@ -456,7 +456,7 @@ def _map_panel(
                     *(
                         [
                             html.P(
-                                "Circle size shows crash count. Select a cell for crash details."
+                                "Circle size shows crash count. Zoom in to distinguish nearby cells and select one for crash details."
                             )
                         ]
                         if crashes is not None
