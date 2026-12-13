@@ -1,15 +1,15 @@
 import csv
 import hashlib
 import json
-import sqlite3
-from contextlib import closing
+from datetime import date
 from pathlib import Path
 
+import polars as pl
 import pytest
 
 from citibike.period import months_ending
 from crashes.ingest import run_import
-from crashes.schema import FIELDS, REQUIRED
+from crashes.schema import CRASH_SCHEMA, FIELDS, REQUIRED
 
 
 def make_snapshot(data_dir: Path, change=None):
@@ -29,7 +29,7 @@ def make_snapshot(data_dir: Path, change=None):
             if change and index == 0:
                 change(row)
             writer.writerow(row)
-    manifest = {"sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "bytes": path.stat().st_size, "end_month": "2026-11"}
+    manifest = {"sha256": hashlib.sha256(path.read_bytes()).hexdigest(), "bytes": path.stat().st_size, "end_month": "2026-11", "rows": 12}
     path.with_suffix(".json").write_text(json.dumps(manifest), encoding="utf-8")
     return path
 
@@ -37,13 +37,12 @@ def make_snapshot(data_dir: Path, change=None):
 def test_schema_nullable_fields_and_twelve_month_import(tmp_path):
     make_snapshot(tmp_path)
     result = run_import(tmp_path, "2026-11")
-    with closing(sqlite3.connect(result)) as connection:
-        columns = connection.execute("PRAGMA table_info(crashes)").fetchall()
-        assert len(columns) == 29
-        assert {column[1] for column in columns if column[3]} == REQUIRED
-        assert connection.execute("SELECT count(*) FROM crashes").fetchone() == (12,)
-        assert connection.execute("SELECT borough, crash_date FROM crashes ORDER BY crash_date LIMIT 1").fetchone() == (None, "2025-12-01")
-        assert connection.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+    crashes = pl.read_parquet(result, glob=False)
+    assert result.name == "crashes.parquet"
+    assert crashes.schema == CRASH_SCHEMA
+    assert crashes.height == 12
+    assert crashes["crash_date"][0] == date(2025, 12, 1)
+    assert {field for field in FIELDS if crashes[field].null_count() == 0} == REQUIRED
 
 
 @pytest.mark.parametrize("field", sorted(REQUIRED))
@@ -52,7 +51,7 @@ def test_required_field_rejects_missing_value_and_preserves_database(tmp_path, f
     database = run_import(tmp_path, "2026-11")
     previous = database.read_bytes()
     make_snapshot(tmp_path, lambda row: row.__setitem__(FIELDS.index(field), ""))
-    with pytest.raises(ValueError):
+    with pytest.raises(ValueError, match=f"Missing required field {field}"):
         run_import(tmp_path, "2026-11")
     assert database.read_bytes() == previous
 
@@ -63,12 +62,12 @@ def test_snapshot_corruption_is_detected(tmp_path):
         output.write("corrupt")
     with pytest.raises(ValueError, match="manifest"):
         run_import(tmp_path, "2026-11")
-    assert not (tmp_path / "crashes.sqlite").exists()
+    assert not (tmp_path / "crashes.parquet").exists()
 
 
 def test_duplicate_collision_id_fails(tmp_path):
     make_snapshot(tmp_path, lambda row: row.__setitem__(23, "1"))
-    with pytest.raises(ValueError, match="UNIQUE"):
+    with pytest.raises(ValueError, match="Duplicate collision_id"):
         run_import(tmp_path, "2026-11")
 
 
@@ -173,3 +172,42 @@ def test_download_rejects_api_limit(tmp_path, monkeypatch):
     monkeypatch.setattr(download, "urlopen", lambda url, timeout: Response(payload))
     with pytest.raises(ValueError, match="row limit"):
         download.download_snapshot(tmp_path)
+
+
+def test_preserves_text_fields_and_multiline_location(tmp_path):
+    def add_source_values(row):
+        row[3:7] = ["00123", "40.718", "-73.983", "\n,  \n(40.718, -73.983)"]
+        row[23] = "0001"
+
+    make_snapshot(tmp_path, add_source_values)
+    output = run_import(tmp_path, "2026-11")
+    crashes = pl.read_parquet(output, glob=False)
+    assert crashes.select("zip_code", "latitude", "longitude", "location", "collision_id").row(0) == (
+        "00123", 40.718, -73.983, "\n,  \n(40.718, -73.983)", "0001"
+    )
+
+
+def test_rejects_snapshot_row_count_mismatch(tmp_path):
+    manifest_path = make_snapshot(tmp_path).with_suffix(".json")
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    manifest["rows"] += 1
+    manifest_path.write_text(json.dumps(manifest), encoding="utf-8")
+    with pytest.raises(ValueError, match="row count"):
+        run_import(tmp_path, "2026-11")
+
+
+def test_failed_parquet_readback_preserves_previous_output(tmp_path, monkeypatch):
+    from crashes import ingest
+
+    make_snapshot(tmp_path)
+    result = run_import(tmp_path, "2026-11")
+    read_parquet = pl.read_parquet
+
+    def read_incomplete(path, **options):
+        return read_parquet(path, **options).head(11)
+
+    previous = result.read_bytes()
+    monkeypatch.setattr(ingest.pl, "read_parquet", read_incomplete)
+    with pytest.raises(ValueError, match="Staged Parquet"):
+        run_import(tmp_path, "2026-11")
+    assert result.read_bytes() == previous
