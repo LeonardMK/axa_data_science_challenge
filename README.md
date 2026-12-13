@@ -1,0 +1,29 @@
+# AXA Data Science Challenge
+
+This repository prepares public NYC Citi Bike trips for an analysis of how a bike-sharing operator and an insurer could work together.
+
+## Import trip data
+
+Install Docker with Compose. The first run downloads about 7.2 GB from the [official Citi Bike archive](https://s3.amazonaws.com/tripdata/index.html). Allow additional disk space for the database and indexes.
+
+```bash
+docker compose run --build --rm ingest
+```
+
+The reproducible challenge snapshot covers December 2025 through November 2026. November was the latest published NYC month on December 13, 2026. Pass `--end-month YYYY-MM` after the service name to explicitly request a different twelve-month window.
+
+The job streams every CSV member into `data/trips.sqlite` and records download sizes, SHA-256 digests, and row counts in the log. Complete archives are kept under `data/trips/` for subsequent builds. The job fails if a requested archive is missing or invalid, a ride ID is duplicated, or the trip starts do not cover the requested calendar months. On success it replaces the previous database atomically.
+
+## Data layout
+
+`trips` contains one row per ride, the thirteen original fields, and the archive month in `source_month`. Station IDs are retained as text, empty station and coordinate values are stored as NULL, and trip timestamps retain the local values supplied by Citi Bike. The database has indexes for ride IDs, start times, and start station plus start time.
+
+Git excludes the contents of `data/`. Future MLflow runs will use a separate metadata database at `data/mlflow/tracking.sqlite` and their own artifact directory. [MLflow documentation](https://mlflow.org/docs/latest/ml/tracking/tutorials/local-database/)
+
+## Tests
+
+Run the import tests with Python 3.13. The fixtures are generated locally.
+
+```bash
+python3 -m unittest discover -s tests -v
+```

@@ -1,0 +1,178 @@
+import csv
+import io
+import sqlite3
+from hashlib import sha256
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from unittest import TestCase
+from unittest.mock import patch
+from zipfile import ZipFile
+
+from citibike.download import download_archive
+from citibike.ingest import DEFAULT_END_MONTH, months_ending, run_import
+from citibike.load import SOURCE_COLUMNS
+
+
+class ImportTest(TestCase):
+    def setUp(self):
+        temporary = TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.data = Path(temporary.name)
+        self.cache = self.data / "trips"
+        self.cache.mkdir()
+        self.months = months_ending(DEFAULT_END_MONTH)
+
+    def write_archive(self, month, ride_ids, *, trip_month=None, started_at=None):
+        trip_month = month if trip_month is None else trip_month
+        started_at = f"{trip_month}-01 08:15:00" if started_at is None else started_at
+        archive_name = f"{month.replace('-', '')}-citibike-tripdata.zip"
+        with ZipFile(self.cache / archive_name, "w") as archive:
+            for index, ride_id in enumerate(ride_ids, start=1):
+                csv_data = io.StringIO(newline="")
+                csv.writer(csv_data).writerows([
+                    SOURCE_COLUMNS,
+                    [
+                        ride_id, "electric_bike", started_at,
+                        f"{month}-01 08:22:00", "Example, Inc.", "001.20",
+                        "", "", 40.7, -74, "", "", "member",
+                    ],
+                ])
+                archive.writestr(f"trips_{index}.csv", csv_data.getvalue())
+
+    def test_imports_twelve_months_and_all_csv_members(self):
+        self.assertEqual(len(self.months), 12)
+        self.assertEqual(self.months[0], "2025-12")
+        self.assertEqual(self.months[-1], "2026-11")
+        for month in self.months:
+            self.write_archive(month, [f"{month}-first", f"{month}-second"])
+
+        with patch("citibike.download.urlopen") as network:
+            database = run_import(DEFAULT_END_MONTH, self.data)
+        network.assert_not_called()
+
+        with sqlite3.connect(database) as connection:
+            months = connection.execute(
+                "SELECT source_month, count(*) FROM trips GROUP BY source_month ORDER BY source_month"
+            ).fetchall()
+            self.assertEqual(months, [(month, 2) for month in self.months])
+            trip = connection.execute(
+                "SELECT start_station_id, end_station_id, end_lat FROM trips LIMIT 1"
+            ).fetchone()
+            self.assertEqual(trip, ("001.20", None, None))
+            self.assertEqual(connection.execute("PRAGMA quick_check").fetchone(), ("ok",))
+
+    def test_duplicate_does_not_replace_previously_published_database(self):
+        for month in self.months:
+            self.write_archive(month, ["duplicate"])
+        previous = self.data / "trips.sqlite"
+        with sqlite3.connect(previous) as connection:
+            connection.execute("CREATE TABLE previous_build (value TEXT)")
+        contents = previous.read_bytes()
+
+        with self.assertRaisesRegex(ValueError, "duplicate ride_id"):
+            run_import(DEFAULT_END_MONTH, self.data)
+
+        self.assertEqual(previous.read_bytes(), contents)
+        self.assertEqual(list(self.data.glob(".trips-build-*")), [])
+
+    def test_missing_month_stops_import(self):
+        for month in self.months[:-1]:
+            self.write_archive(month, [month])
+
+        with patch("citibike.download.urlopen", side_effect=OSError("archive unavailable")) as network:
+            with self.assertRaisesRegex(OSError, "archive unavailable"):
+                run_import(DEFAULT_END_MONTH, self.data)
+
+        network.assert_called_once()
+        self.assertIn("202611-citibike-tripdata.zip", network.call_args.args[0])
+        self.assertFalse((self.data / "trips.sqlite").exists())
+
+    def test_invalid_cached_archive_stops_without_an_alternate_download(self):
+        invalid_month = self.months[0]
+        (self.cache / f"{invalid_month.replace('-', '')}-citibike-tripdata.zip").write_bytes(
+            b"truncated archive"
+        )
+        for month in self.months[1:]:
+            self.write_archive(month, [month])
+
+        with patch("citibike.download.urlopen") as network:
+            with self.assertRaisesRegex(ValueError, "202512-citibike-tripdata.zip"):
+                run_import(DEFAULT_END_MONTH, self.data)
+
+        network.assert_not_called()
+        self.assertFalse((self.data / "trips.sqlite").exists())
+
+    def test_out_of_window_trip_month_stops_publication(self):
+        for month in self.months[1:]:
+            self.write_archive(month, [month])
+        self.write_archive(self.months[0], [self.months[0]], trip_month="2020-01")
+
+        with self.assertRaisesRegex(ValueError, "outside 2025-12 to 2026-11"):
+            run_import(DEFAULT_END_MONTH, self.data)
+
+        self.assertFalse((self.data / "trips.sqlite").exists())
+
+    def test_no_trips_started_in_requested_calendar_month_stops_publication(self):
+        for month in self.months[1:]:
+            self.write_archive(month, [month])
+        self.write_archive(self.months[0], [self.months[0]], trip_month=self.months[1])
+
+        with self.assertRaisesRegex(ValueError, "No rides started in the requested month 2025-12"):
+            run_import(DEFAULT_END_MONTH, self.data)
+
+        self.assertFalse((self.data / "trips.sqlite").exists())
+
+    def test_download_publishes_valid_zip_and_checksum(self):
+        binary = io.BytesIO()
+        with ZipFile(binary, "w") as archive:
+            archive.writestr("trips.csv", ",".join(SOURCE_COLUMNS))
+        payload = binary.getvalue()
+
+        with patch("citibike.download.urlopen") as network:
+            response = network.return_value.__enter__.return_value
+            response.status = 200
+            response.headers = {"Content-Length": str(len(payload))}
+            response.read.side_effect = [payload, b""]
+            downloaded = download_archive(self.months[0], self.cache)
+
+        self.assertEqual(downloaded.path.read_bytes(), payload)
+        self.assertEqual(downloaded.sha256, sha256(payload).hexdigest())
+
+    def test_empty_archive_blocks_publication(self):
+        for month in self.months[1:]:
+            self.write_archive(month, [month])
+        with ZipFile(self.cache / "202512-citibike-tripdata.zip", "w") as archive:
+            archive.writestr("trips.csv", ",".join(SOURCE_COLUMNS))
+
+        with self.assertRaisesRegex(ValueError, "archive contains no trip rows"):
+            run_import(DEFAULT_END_MONTH, self.data)
+
+    def test_malformed_row_blocks_publication_with_its_source_line(self):
+        for month in self.months[1:]:
+            self.write_archive(month, [month])
+        with ZipFile(self.cache / "202512-citibike-tripdata.zip", "w") as archive:
+            archive.writestr("trips.csv", ",".join(SOURCE_COLUMNS) + "\nshort-row\n")
+
+        with self.assertRaisesRegex(ValueError, "trips.csv, CSV line 2"):
+            run_import(DEFAULT_END_MONTH, self.data)
+
+    def test_month_window_rejects_malformed_and_unsupported_end_dates(self):
+        with self.assertRaisesRegex(ValueError, "YYYY-MM"):
+            months_ending("2026-2")
+        with self.assertRaisesRegex(ValueError, "eleven preceding calendar months"):
+            months_ending("0001-11")
+
+    def test_invalid_source_timestamps_block_publication(self):
+        invalid_timestamps = {
+            "2025-12-01T10:00:00": "expected a local timestamp",
+            "2025-12-32 10:00:00": "invalid started_at",
+            "2025-12-01 10:00:00+00:00": "unexpected time zone",
+        }
+        for month in self.months[1:]:
+            self.write_archive(month, [month])
+
+        for timestamp, message in invalid_timestamps.items():
+            with self.subTest(timestamp=timestamp):
+                self.write_archive(self.months[0], [self.months[0]], started_at=timestamp)
+                with self.assertRaisesRegex(ValueError, message):
+                    run_import(DEFAULT_END_MONTH, self.data)
