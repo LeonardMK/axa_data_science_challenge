@@ -19,6 +19,9 @@ def dashboard_data():
             "lat": [40.7025],
             "lon": [-73.9925],
             "trip_count": [3],
+            "coordinate_status": ["mapped"],
+            "end_month": [None],
+            "end_hour": [None],
         },
         schema=DASHBOARD_SCHEMA,
     )
@@ -74,7 +77,7 @@ def test_serve_reads_parquet_and_starts_dash(tmp_path, serve_flags, host, port):
 
 
 @pytest.mark.parametrize(
-    "case", ["missing", "corrupt", "missing_column", "invalid_hour", "empty"]
+    "case", ["missing", "corrupt", "missing_column", "invalid_hour", "empty", "legacy"]
 )
 def test_serve_rejects_unusable_data_with_rebuild_instruction(tmp_path, case):
     path = tmp_path / "dashboard.parquet"
@@ -84,6 +87,7 @@ def test_serve_rejects_unusable_data_with_rebuild_instruction(tmp_path, case):
         "missing_column": dashboard_data().drop("lat"),
         "invalid_hour": dashboard_data().with_columns(pl.col("hour").cast(pl.String)),
         "empty": dashboard_data().clear(),
+        "legacy": dashboard_data().drop("coordinate_status", "end_month", "end_hour"),
     }
     if case in datasets:
         datasets[case].write_parquet(path)
