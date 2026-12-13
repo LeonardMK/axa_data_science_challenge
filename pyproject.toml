@@ -1,3 +1,18 @@
+[project]
+name = "axa-data-science-challenge"
+version = "0.1.0"
+requires-python = ">=3.13,<3.14"
+dependencies = []
+
+[dependency-groups]
+dev = [
+    "coverage==7.13.4",
+    "pre-commit==4.5.1",
+    "pytest==9.0.2",
+    "radon==6.0.1",
+    "ruff==0.15.6",
+]
+
 [tool.ruff]
 target-version = "py313"
 extend-exclude = ["data"]

@@ -23,8 +23,10 @@ Git excludes the contents of `data/`. Future MLflow runs will use a separate met
 
 ## Tests
 
-Run the import tests with Python 3.13. The fixtures are generated locally.
+Install Python 3.13 and [uv](https://docs.astral.sh/uv/getting-started/installation/). The fixtures are generated locally. Sync the locked development dependencies and install the Git hooks:
 
 ```bash
-python3 -m unittest discover -s tests -v
+uv sync --locked
+.venv/bin/pre-commit install
+.venv/bin/pre-commit run --all-files
 ```
