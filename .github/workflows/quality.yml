@@ -22,7 +22,7 @@ jobs:
       - name: Install development and dashboard dependencies
         run: |
           python -m pip install uv==0.9.30
-          uv sync --locked --extra dashboard
+          uv sync --locked
       - name: Ruff lint
         run: .venv/bin/pre-commit run ruff --all-files
       - name: pytest and coverage

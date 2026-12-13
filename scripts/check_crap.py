@@ -52,18 +52,11 @@ def check_scores(coverage, paths):
     return all([check_file(path, coverage) for path in sorted(paths)])
 
 
-def source_files(source: Path):
-    if source.is_dir():
-        yield from source.rglob("*.py")
-    else:
-        yield source.with_suffix(".py")
-
-
 def main():
     coverage = Coverage()
     coverage.load()
     sources = coverage.get_option("run:source")
-    paths = (path for source in sources for path in source_files(Path(source)))
+    paths = (path for source in sources for path in Path(source).rglob("*.py"))
     return 0 if check_scores(coverage, paths) else 1
 
 

@@ -83,11 +83,15 @@ def test_serve_reads_parquet_and_starts_dash(tmp_path, serve_flags, host, port):
     )
 
 
-def test_serve_requires_an_explicit_crash_file(capsys):
+def test_serve_requires_the_default_crash_data(tmp_path, monkeypatch, capsys):
+    monkeypatch.chdir(tmp_path)
+    data_dir = tmp_path / "data"
+    data_dir.mkdir()
+    dashboard_data().write_parquet(data_dir / "dashboard.parquet")
     with pytest.raises(SystemExit) as failure:
-        main(["serve", "--data", "dashboard.parquet"])
-    assert failure.value.code == 2
-    assert "required: --crashes" in capsys.readouterr().err
+        main([])
+    assert failure.value.code == 1
+    assert "data/crashes.parquet" in capsys.readouterr().err
 
 
 @pytest.mark.parametrize(

@@ -1,6 +1,7 @@
 """Prepare and serve the local Citi Bike trip explorer."""
 
 import argparse
+import sys
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -34,7 +35,7 @@ def load_dashboard_data(path: Path) -> pl.DataFrame:
 
 
 def _build_parser() -> argparse.ArgumentParser:
-    parser = argparse.ArgumentParser(prog="python main.py", description=__doc__)
+    parser = argparse.ArgumentParser(prog="python -m src.main", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     prepare = commands.add_parser(
         "prepare",
@@ -55,15 +56,16 @@ def _build_parser() -> argparse.ArgumentParser:
         metavar="YYYY-MM",
         help="last month (inclusive)",
     )
-    serve = commands.add_parser("serve", help="Start the interactive dashboard.")
+    serve = commands.add_parser("serve", help="Start the interactive dashboard (default command).")
     serve.add_argument(
-        "--data", type=Path, required=True, help="prepared dashboard Parquet file"
+        "--data", type=Path, default=Path("data/dashboard.parquet"),
+        help="prepared dashboard Parquet file (default: %(default)s)",
     )
     serve.add_argument(
         "--crashes",
         type=Path,
-        required=True,
-        help="NYPD collision Parquet file covering the dashboard months",
+        default=Path("data/crashes.parquet"),
+        help="NYPD collision Parquet file covering the dashboard months (default: %(default)s)",
     )
     serve.add_argument(
         "--host", default="127.0.0.1", help="listen address (default: %(default)s)"
@@ -95,7 +97,8 @@ def _serve(path: Path, host: str, port: int, crashes: Path) -> None:
 
 def main(argv: Sequence[str] | None = None) -> None:
     parser = _build_parser()
-    args = parser.parse_args(argv)
+    arguments = sys.argv[1:] if argv is None else argv
+    args = parser.parse_args(arguments or ["serve"])
     try:
         _run_command(args)
     except (OSError, RuntimeError, ValueError, PolarsError) as error:
